@@ -1,0 +1,98 @@
+rules_version = '2';
+
+// sfet_lehulum Firestore security rules.
+//
+// Design: clients own NOTHING except their own profile row, and only a
+// whitelist of harmless fields on it. Everything that controls access -
+// role, status, plan, expiry, trial, device binding - is written exclusively
+// by Cloud Functions through the Admin SDK (which bypasses these rules),
+// so there is no client path that can grant itself access.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // --------------------------------------------------------------- users
+    match /users/{uid} {
+      // A user may read their own profile; admins may read any profile.
+      allow read: if isSelf(uid) || isAdmin();
+
+      // No client may create or delete a user row: sign-up goes through the
+      // registerAccount callable (which enforces the device lock and the
+      // trial start), deletion through the admin API.
+      allow create, delete: if false;
+
+      // Self-service edits are restricted to display fields with strict
+      // validation. Sensitive fields (role, status, subscription, access,
+      // trial timestamps, device) are not in the whitelist, so any attempt
+      // to touch them fails - even if a modified app tried to write them.
+      allow update: if (isSelf(uid) && onlyProfileFields())
+        || (isAdmin() && validAdminUpdate());
+
+      function onlyProfileFields() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['fullName', 'address', 'updatedAt'])
+          && request.resource.data.fullName is string
+          && request.resource.data.fullName.size() >= 2
+          && request.resource.data.fullName.size() <= 80
+          && request.resource.data.address is string
+          && request.resource.data.address.size() >= 3
+          && request.resource.data.address.size() <= 300;
+      }
+
+      function validAdminUpdate() {
+        // Admins may change anything except the immutable identity keys.
+        return request.resource.data.uid == resource.data.uid
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.phone == resource.data.phone;
+      }
+    }
+
+    // ------------------------------------------------------------ devices
+    // The device registry (anti-abuse). Written only by Cloud Functions;
+    // admins may read to manage device changes.
+    match /devices/{deviceId} {
+      allow read: if isAdmin();
+      // No client write path at all: binding happens in registerAccount /
+      // getAccessGrant, releases happen in the admin API.
+      allow write: if false;
+    }
+
+    // -------------------------------------------------------------- plans
+    // Managed by admins, read by signed-in users (the app shows plan names).
+    match /plans/{planId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // ----------------------------------------------------------- payments
+    // Payment history: admins only. Written by Cloud Functions.
+    match /payments/{paymentId} {
+      allow read, write: if isAdmin();
+    }
+
+    // ---------------------------------------------------------- audit_log
+    // Append-only: admins read it, nobody writes it directly (Cloud
+    // Functions use the Admin SDK, which bypasses rules).
+    match /audit_log/{entryId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Deny everything not explicitly matched above.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# Firebase project configuration lives in .firebaserc. Copy this file to
+# .firebaserc and replace the project id with yours:
+#   cp .firebaserc.example .firebaserc
+{
+  "projects": {
+    "default": "sfet-lehulum"
+  }
+}

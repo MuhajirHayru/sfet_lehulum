@@ -23,4 +23,45 @@ ios/Flutter/ephemeral/
 
 # Local database / backups (never commit shop data)
 *.db.sqlite3
-tailor_backup_*.json
+*backup_*.json
+
+# ============================================================
+# SECRETS - never commit any of the following
+# ============================================================
+
+# Firebase service accounts and per-project config
+*serviceAccount*.json
+*service-account*.json
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+# (the template files are committed once; use firebase_options_*.dart.example)
+lib/firebase_options.dart
+
+# Android release signing
+android/key.properties
+android/*.jks
+android/*.keystore
+*.jks
+*.keystore
+
+# Functions secrets (grant signing key, etc.)
+functions/.env
+functions/.runtimeconfig.json
+
+# Node
+functions/node_modules/
+functions/lib/
+dashboard/node_modules/
+dashboard/dist/
+
+# Firebase local state
+.firebase/
+firestore-debug.log
+ui-debug.log
+pubspec-debug.log
+firebase-debug.log
+*debug.log
+.runtimeconfig.json
+
+# Test artifacts
+test_outputs/
