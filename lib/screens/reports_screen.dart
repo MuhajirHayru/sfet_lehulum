@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 import '../data/report_service.dart';
 import '../models.dart';
 import '../state/shop_provider.dart';
 import '../util/format.dart';
-import '../util/zizi_colors.dart';
+import '../util/brand_colors.dart';
 import 'common.dart';
 
 /// Reports hub: live shop statistics plus Excel/PDF/backup exports.
@@ -83,14 +83,14 @@ class ReportsScreen extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.account_balance_wallet,
-                  color: ZiziColors.gold),
+                  color: BrandColors.gold),
               title: Text(l10n.totalPaid),
               subtitle: Text(
                   '${money(shop.totalOwed)} ${l10n.currencyBirr} ${l10n.balance.toLowerCase()}'),
               trailing: Text(
                 '${money(totalPaid)} ${l10n.currencyBirr}',
                 style: const TextStyle(
-                    fontWeight: FontWeight.w800, color: ZiziColors.success),
+                    fontWeight: FontWeight.w800, color: BrandColors.success),
               ),
             ),
           ),
@@ -155,11 +155,11 @@ class ReportsScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ZiziColors.cardBorder),
+        border: Border.all(color: BrandColors.cardBorder),
       ),
       child: Column(
         children: [
-          Icon(icon, color: ZiziColors.purple, size: 26),
+          Icon(icon, color: BrandColors.purple, size: 26),
           const SizedBox(height: 6),
           Text(value,
               style:

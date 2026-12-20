@@ -12,7 +12,8 @@ import 'data/auth_service.dart';
 import 'data/local_db.dart';
 import 'state/settings_provider.dart';
 import 'state/shop_provider.dart';
-import 'util/zizi_colors.dart';
+import 'util/app_brand.dart';
+import 'util/brand_colors.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -89,7 +90,7 @@ class AppRoot extends StatelessWidget {
         home: _SplashScreen(),
       );
     }
-    return const TailorShopApp();
+    return const SfetLehulumApp();
   }
 }
 
@@ -141,24 +142,24 @@ class _SplashScreenState extends State<_SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: ZiziColors.purpleDark,
+      color: BrandColors.purpleDark,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.checkroom, color: ZiziColors.gold, size: 44),
+            const Icon(Icons.checkroom, color: BrandColors.gold, size: 44),
             const SizedBox(height: 8),
             const Text(
-              'ZIZU FASHION',
+              AppBrand.name,
               style: TextStyle(
-                color: ZiziColors.gold,
+                color: BrandColors.gold,
                 fontSize: 26,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 2,
               ),
             ),
             const SizedBox(height: 24),
-            const CircularProgressIndicator(color: ZiziColors.gold),
+            const CircularProgressIndicator(color: BrandColors.gold),
           ],
         ),
       ),

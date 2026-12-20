@@ -1,10 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-        <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- Legacy external storage access (API <= 32); the shop database lives
+         in the public SFET_LEHULUM folder so it survives an uninstall. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Firebase (auth, Cloud Functions, App Check). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Fingerprint / face unlock (BiometricPrompt). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <application
         android:requestLegacyExternalStorage="true"
-        android:label="ZIZU FASHION"
+        android:label="sfet_lehulum"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
         <activity

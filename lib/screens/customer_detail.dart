@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 import '../data/garment_definitions.dart';
 import '../data/report_service.dart';
-import '../util/zizi_colors.dart';
+import '../util/brand_colors.dart';
 import '../models.dart';
 import '../state/shop_provider.dart';
 import '../util/date_display.dart';
@@ -108,7 +108,7 @@ class CustomerDetailScreen extends StatelessWidget {
               const CircleAvatar(
                 radius: 36,
                 backgroundColor: Color(0xFFE7DBF5),
-                child: Icon(Icons.person, size: 40, color: ZiziColors.purple),
+                child: Icon(Icons.person, size: 40, color: BrandColors.purple),
               ),
               const SizedBox(height: 8),
               Text(customer.name,

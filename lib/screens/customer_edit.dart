@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 import '../data/garment_definitions.dart';
 import '../models.dart';

@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 import '../data/garment_definitions.dart';
 import '../data/order_filter.dart';
@@ -11,7 +11,7 @@ import '../models.dart';
 import '../state/shop_provider.dart';
 import '../util/date_display.dart';
 import '../util/format.dart';
-import '../util/zizi_colors.dart';
+import '../util/brand_colors.dart';
 import '../widgets/status_chip.dart';
 import 'common.dart';
 import 'new_order_wizard.dart';
@@ -237,7 +237,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
         width: 46,
         height: 46,
         color: const Color(0xFFE7DBF5),
-        child: const Icon(Icons.checkroom, color: ZiziColors.purple),
+        child: const Icon(Icons.checkroom, color: BrandColors.purple),
       );
 
   Widget _orderTile(BuildContext context, ShopOrder order) {

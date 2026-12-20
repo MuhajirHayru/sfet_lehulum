@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 /// Style keys stored in the database; shown through [styleLabel].
 const List<String> orderStyleKeys = [

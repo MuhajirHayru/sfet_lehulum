@@ -34,7 +34,7 @@ class Customer {
   String phone;
   String notes;
 
-  // ZIZI FASHION extended profile fields.
+  // Extended customer profile fields.
   String gender; // male / female
   String altPhone;
   String address;
@@ -382,7 +382,7 @@ class ShopOrder {
   OrderStatus status;
   String notes;
 
-  // ZIZI FASHION order fields.
+  // Extended order fields.
   String orderNo; // human readable id, e.g. ZF-000012
   String category; // clothing category key ('mens_suit', ...)
   String assignedTo; // staff name snapshot

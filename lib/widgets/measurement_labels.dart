@@ -1,4 +1,4 @@
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 /// Ordered map of measurement keys (matching Measurement.getField/setField)
 /// to their localized labels. The order here is the order shown in the form.

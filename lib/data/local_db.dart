@@ -3,14 +3,15 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../util/app_brand.dart';
 import 'app_storage.dart';
 
 /// Offline-first storage: everything lives in a SQLite file on the phone,
-/// in the permanent public ZIZI_FASHION folder when storage access is
-/// granted. v2 adds the ZIZI FASHION schema: extended customer profiles,
-/// garment categories + JSON measurement snapshots, order items, staff and
-/// status history. v3 adds the fabric sample catalog (camera photos) and
-/// the order -> sample link. Existing data is migrated in place, never
+/// in the permanent public sfet_lehulum folder when storage access is
+/// granted. v2 adds the extended schema: customer profiles, garment
+/// categories + JSON measurement snapshots, order items, staff and status
+/// history. v3 adds the fabric sample catalog (camera photos) and the
+/// order -> sample link. Existing data is migrated in place, never
 /// deleted.
 class LocalDb {
   LocalDb._();
@@ -32,8 +33,8 @@ class LocalDb {
   }
 
   /// On the first run with permanent storage, copies the previous
-  /// database file (private app storage or the old ZIZI_ public folder)
-  /// to the new location so no existing data
+  /// database file (private app storage or a public folder used by an
+  /// earlier release) to the new location so no existing data
   /// (customers, orders, measurements, payments) is lost.
   Future<void> _migrateLegacyDatabase(String newPath) async {
     // Pick the NEWEST database across the permanent folder, the old
@@ -282,7 +283,8 @@ class LocalDb {
           ELSE status END
       ''');
       await db.execute(
-          "UPDATE orders SET order_no = 'ZF-' || printf('%06d', rowid) WHERE order_no = ''");
+          "UPDATE orders SET order_no = '${AppBrand.orderNumberPrefix}' || printf('%06d', rowid) "
+          "WHERE order_no = ''");
       await db.execute(
           "INSERT INTO staff(id, name, phone, created_at) "
           "SELECT lower(hex(randomblob(16))), 'Staff', '', datetime('now') "

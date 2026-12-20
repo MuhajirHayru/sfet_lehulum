@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models.dart';
+import '../util/app_brand.dart';
 import '../util/ethiopian_calendar.dart' show todayInAddis;
 import '../data/app_storage.dart';
 import '../data/local_db.dart';
@@ -282,19 +283,21 @@ class ShopProvider extends ChangeNotifier {
 
   // ----- orders -----
 
-  /// Human readable, unique order number: ZF-000001, ZF-000002, ...
+  /// Human readable, unique order number: SL-000001, SL-000002, ...
+  /// Numbers issued under the previous "ZF-" prefix are counted too, so a
+  /// shop's sequence continues without repeats after the rebrand.
   Future<String> nextOrderNumber() async {
     final rows = await _db.all('orders', orderBy: 'order_no DESC');
     int max = 0;
     for (final row in rows) {
       final no = (row['order_no'] as String?) ?? '';
-      final match = RegExp(r'ZF-(\d+)').firstMatch(no);
+      final match = AppBrand.orderNumberPattern.firstMatch(no);
       if (match != null) {
         final value = int.tryParse(match.group(1)!);
         if (value != null && value > max) max = value;
       }
     }
-    return 'ZF-${(max + 1).toString().padLeft(6, '0')}';
+    return '${AppBrand.orderNumberPrefix}${(max + 1).toString().padLeft(6, '0')}';
   }
 
   /// Creates the customer (or updates the matching returning one), the
@@ -489,7 +492,7 @@ class ShopProvider extends ChangeNotifier {
     final dir = await AppStorage.base();
     final file = File(p.join(
       dir.path,
-      'zizi_backup_${dayKey(todayInAddis())}.json',
+      '${AppBrand.filePrefix}_backup_${dayKey(todayInAddis())}.json',
     ));
     await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
     return file.path;

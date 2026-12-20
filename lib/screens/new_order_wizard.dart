@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 import '../data/garment_definitions.dart';
 import '../models.dart';
@@ -12,7 +12,7 @@ import '../state/shop_provider.dart';
 import '../util/date_display.dart';
 import '../util/ethiopian_calendar.dart';
 import '../util/format.dart';
-import '../util/zizi_colors.dart';
+import '../util/brand_colors.dart';
 import '../widgets/garment_form.dart';
 import 'common.dart';
 import 'order_success_screen.dart';
@@ -40,7 +40,7 @@ class _DesignDraft {
   String description = '';
 }
 
-/// ZIZI FASHION new-order wizard with horizontal navigation:
+/// New-order wizard with horizontal navigation:
 /// Customer → Clothing → Measurements → Design → Fabric → Details → Review.
 class NewOrderWizard extends StatefulWidget {
   const NewOrderWizard({super.key, this.existingCustomer});
@@ -211,12 +211,12 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                     height: 34,
                     decoration: BoxDecoration(
                       color: i <= _step
-                          ? ZiziColors.purple
+                          ? BrandColors.purple
                           : Colors.white,
                       border: Border.all(
                         color: i <= _step
-                            ? ZiziColors.purple
-                            : ZiziColors.cardBorder,
+                            ? BrandColors.purple
+                            : BrandColors.cardBorder,
                         width: 2,
                       ),
                       shape: BoxShape.circle,
@@ -232,7 +232,7 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                                 fontWeight: FontWeight.w700,
                                 color: i == _step
                                     ? Colors.white
-                                    : ZiziColors.ink,
+                                    : BrandColors.ink,
                               ),
                             ),
                     ),
@@ -246,8 +246,8 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                           ? FontWeight.w700
                           : FontWeight.w500,
                       color: i == _step
-                          ? ZiziColors.purple
-                          : ZiziColors.ink
+                          ? BrandColors.purple
+                          : BrandColors.ink
                               .withOpacity(0.55),
                     ),
                   ),
@@ -259,8 +259,8 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                   height: 2,
                   margin: const EdgeInsets.only(top: 16),
                   color: i < _step
-                      ? ZiziColors.purple
-                      : ZiziColors.cardBorder,
+                      ? BrandColors.purple
+                      : BrandColors.cardBorder,
                 ),
             ],
           ],
@@ -463,13 +463,13 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: _categoryKey == c.key
-                              ? ZiziColors.purple
+                              ? BrandColors.purple
                               : Colors.white,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: _categoryKey == c.key
-                                ? ZiziColors.purple
-                                : ZiziColors.cardBorder,
+                                ? BrandColors.purple
+                                : BrandColors.cardBorder,
                           ),
                         ),
                         child: Row(
@@ -477,8 +477,8 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                             Icon(Icons.checkroom,
                                 size: 26,
                                 color: _categoryKey == c.key
-                                    ? ZiziColors.gold
-                                    : ZiziColors.purple),
+                                    ? BrandColors.gold
+                                    : BrandColors.purple),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -487,7 +487,7 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                                   fontWeight: FontWeight.w700,
                                   color: _categoryKey == c.key
                                       ? Colors.white
-                                      : ZiziColors.ink,
+                                      : BrandColors.ink,
                                 ),
                               ),
                             ),
@@ -736,7 +736,7 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
         height: 150,
         width: double.infinity,
         color: const Color(0xFFE7DBF5),
-        child: const Icon(Icons.checkroom, size: 44, color: ZiziColors.purple),
+        child: const Icon(Icons.checkroom, size: 44, color: BrandColors.purple),
       );
 
   Widget _garmentTab(_WizardItem item, int index) {
@@ -1194,7 +1194,7 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                         onTap: () => setState(() => _step = 0),
                         child: Text(l10n.edit,
                             style: const TextStyle(
-                                color: ZiziColors.purple,
+                                color: BrandColors.purple,
                                 fontWeight: FontWeight.w700)),
                       ),
                     ],
@@ -1226,7 +1226,7 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                         onTap: () => setState(() => _step = 2),
                         child: Text(l10n.edit,
                             style: const TextStyle(
-                                color: ZiziColors.purple,
+                                color: BrandColors.purple,
                                 fontWeight: FontWeight.w700)),
                       ),
                     ],
@@ -1256,7 +1256,7 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                         onTap: () => setState(() => _step = 4),
                         child: Text(l10n.edit,
                             style: const TextStyle(
-                                color: ZiziColors.purple,
+                                color: BrandColors.purple,
                                 fontWeight: FontWeight.w700)),
                       ),
                     ],
@@ -1288,7 +1288,7 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                         onTap: () => setState(() => _step = 5),
                         child: Text(l10n.edit,
                             style: const TextStyle(
-                                color: ZiziColors.purple,
+                                color: BrandColors.purple,
                                 fontWeight: FontWeight.w700)),
                       ),
                     ],
@@ -1324,7 +1324,7 @@ class _NewOrderWizardState extends State<NewOrderWizard> {
                         onTap: () => setState(() => _step = 6),
                         child: Text(l10n.edit,
                             style: const TextStyle(
-                                color: ZiziColors.purple,
+                                color: BrandColors.purple,
                                 fontWeight: FontWeight.w700)),
                       ),
                     ],

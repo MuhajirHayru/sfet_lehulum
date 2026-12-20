@@ -101,7 +101,7 @@ abstract class AppLocalizations {
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:
-  /// **'ZIZU FASHION'**
+  /// **'sfet_lehulum'**
   String get appTitle;
 
   /// No description provided for @tabHome.
@@ -851,7 +851,7 @@ abstract class AppLocalizations {
   /// No description provided for @thankYou.
   ///
   /// In en, this message translates to:
-  /// **'Thank you for choosing ZIZU FASHION'**
+  /// **'Thank you for choosing sfet_lehulum'**
   String get thankYou;
 
   /// No description provided for @goHome.

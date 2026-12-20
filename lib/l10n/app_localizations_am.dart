@@ -9,7 +9,7 @@ class AppLocalizationsAm extends AppLocalizations {
   AppLocalizationsAm([String locale = 'am']) : super(locale);
 
   @override
-  String get appTitle => 'ዚዙ ፋሽን';
+  String get appTitle => 'ስፌት ለሁሉም';
 
   @override
   String get tabHome => 'መነሻ';
@@ -388,7 +388,7 @@ class AppLocalizationsAm extends AppLocalizations {
   String get tagline => 'የልብስ ስፌት አስተዳደር ስርዓት';
 
   @override
-  String get thankYou => 'ዚዙ ፋሽንን ስለመረጡን እናመሰግናለን';
+  String get thankYou => 'ስፌት ለሁሉምን ስለመረጡን እናመሰግናለን';
 
   @override
   String get goHome => 'ወደ መነሻ ተመለስ';

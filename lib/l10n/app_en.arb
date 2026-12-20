@@ -1,6 +1,6 @@
 {
   "@@locale": "en",
-  "appTitle": "ZIZU FASHION",
+  "appTitle": "sfet_lehulum",
   "tabHome": "Home",
   "tabCustomers": "Customers",
   "tabOrders": "Orders",
@@ -131,7 +131,7 @@
   "statCustomers": "Customers",
   "statCompleted": "Completed",
   "tagline": "Tailor Management System",
-  "thankYou": "Thank you for choosing ZIZU FASHION",
+  "thankYou": "Thank you for choosing sfet_lehulum",
   "goHome": "Go to Home",
   "orderSuccessTitle": "Order successfully registered!",
   "recentOrders": "Recent orders",

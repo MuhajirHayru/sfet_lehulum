@@ -1,6 +1,6 @@
 {
   "@@locale": "am",
-  "appTitle": "ዚዙ ፋሽን",
+  "appTitle": "ስፌት ለሁሉም",
   "tabHome": "መነሻ",
   "tabCustomers": "ደንበኞች",
   "tabOrders": "ትእዛዞች",
@@ -126,7 +126,7 @@
   "statCustomers": "ደንበኞች",
   "statCompleted": "የተጠናቀቁ",
   "tagline": "የልብስ ስፌት አስተዳደር ስርዓት",
-  "thankYou": "ዚዙ ፋሽንን ስለመረጡን እናመሰግናለን",
+  "thankYou": "ስፌት ለሁሉምን ስለመረጡን እናመሰግናለን",
   "goHome": "ወደ መነሻ ተመለስ",
   "orderSuccessTitle": "ትእዛዝ በተሳካ ሁኔታ ተመዝግቧል!",
   "recentOrders": "የቅርብ ትእዛዞች",

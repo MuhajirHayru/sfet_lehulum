@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
-import 'package:tailor_shop/data/auth_service.dart';
-import 'package:tailor_shop/data/local_db.dart';
-import 'package:tailor_shop/screens/new_order_wizard.dart';
-import 'package:tailor_shop/state/settings_provider.dart';
-import 'package:tailor_shop/state/shop_provider.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/data/auth_service.dart';
+import 'package:sfet_lehulum/data/local_db.dart';
+import 'package:sfet_lehulum/screens/new_order_wizard.dart';
+import 'package:sfet_lehulum/state/settings_provider.dart';
+import 'package:sfet_lehulum/state/shop_provider.dart';
 
 /// Walks Customer -> Clothing -> Measurements and verifies the
 /// measurement form actually renders (guards against the gray/blank

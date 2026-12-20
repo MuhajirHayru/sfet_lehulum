@@ -2,13 +2,13 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 import '../data/garment_definitions.dart';
 import '../models.dart';
 import '../state/shop_provider.dart';
 import '../util/date_display.dart';
-import '../util/zizi_colors.dart';
+import '../util/brand_colors.dart';
 import '../widgets/status_chip.dart';
 import 'new_order_wizard.dart';
 import 'order_detail.dart';
@@ -40,7 +40,7 @@ class HomeScreen extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [ZiziColors.purpleDark, ZiziColors.purpleLight],
+                colors: [BrandColors.purpleDark, BrandColors.purpleLight],
               ),
               borderRadius: BorderRadius.only(
                 bottomLeft: Radius.circular(28),
@@ -56,7 +56,7 @@ class HomeScreen extends StatelessWidget {
                     width: 140,
                     height: 140,
                     decoration: BoxDecoration(
-                      color: ZiziColors.gold.withOpacity(0.25),
+                      color: BrandColors.gold.withOpacity(0.25),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -84,7 +84,7 @@ class HomeScreen extends StatelessWidget {
                             ),
                             child: IconButton(
                               icon: const Icon(Icons.notifications,
-                                  color: ZiziColors.gold),
+                                  color: BrandColors.gold),
                               onPressed: () => _showNotifications(context),
                             ),
                           ),
@@ -92,12 +92,12 @@ class HomeScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       const Icon(Icons.checkroom,
-                          color: ZiziColors.gold, size: 34),
+                          color: BrandColors.gold, size: 34),
                       const SizedBox(height: 4),
-                      const Text(
-                        'ZIZU FASHION',
-                        style: TextStyle(
-                          color: ZiziColors.gold,
+                      Text(
+                        l10n.appTitle,
+                        style: const TextStyle(
+                          color: BrandColors.gold,
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 2,
@@ -165,7 +165,7 @@ class HomeScreen extends StatelessWidget {
             child: SizedBox(
               width: double.infinity,
               child: Material(
-                color: ZiziColors.gold,
+                color: BrandColors.gold,
                 borderRadius: BorderRadius.circular(14),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(14),
@@ -179,12 +179,12 @@ class HomeScreen extends StatelessWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.add, color: ZiziColors.purpleDark),
+                        const Icon(Icons.add, color: BrandColors.purpleDark),
                         const SizedBox(width: 8),
                         Text(
                           l10n.newOrder,
                           style: const TextStyle(
-                            color: ZiziColors.purpleDark,
+                            color: BrandColors.purpleDark,
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                           ),
@@ -215,10 +215,10 @@ class HomeScreen extends StatelessWidget {
                     children: [
                       Text(l10n.viewAll,
                           style: const TextStyle(
-                              color: ZiziColors.purple,
+                              color: BrandColors.purple,
                               fontWeight: FontWeight.w600)),
                       const Icon(Icons.arrow_forward,
-                          size: 16, color: ZiziColors.purple),
+                          size: 16, color: BrandColors.purple),
                     ],
                   ),
                 ),
@@ -268,7 +268,7 @@ class HomeScreen extends StatelessWidget {
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.warning,
-                          color: ZiziColors.warning),
+                          color: BrandColors.warning),
                       title: Text(o.orderNo),
                       subtitle: Text(displayDate(context, o.deliveryDate)),
                     ),
@@ -303,11 +303,11 @@ class _StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ZiziColors.cardBorder),
+        border: Border.all(color: BrandColors.cardBorder),
       ),
       child: Column(
         children: [
-          Icon(icon, color: ZiziColors.purple, size: 26),
+          Icon(icon, color: BrandColors.purple, size: 26),
           const SizedBox(height: 6),
           Text(value,
               style: const TextStyle(
@@ -378,6 +378,6 @@ class _RecentOrderCard extends StatelessWidget {
         width: 46,
         height: 46,
         color: const Color(0xFFE7DBF5),
-        child: const Icon(Icons.checkroom, color: ZiziColors.purple),
+        child: const Icon(Icons.checkroom, color: BrandColors.purple),
       );
 }

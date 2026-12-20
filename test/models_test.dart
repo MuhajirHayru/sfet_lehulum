@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tailor_shop/models.dart';
-import 'package:tailor_shop/util/ethiopian_calendar.dart';
-import 'package:tailor_shop/util/format.dart';
+import 'package:sfet_lehulum/models.dart';
+import 'package:sfet_lehulum/util/ethiopian_calendar.dart';
+import 'package:sfet_lehulum/util/format.dart';
 
 void main() {
   group('format helpers', () {

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// ZIZU FASHION brand palette (exact values from the design spec).
-class ZiziColors {
-  ZiziColors._();
+/// sfet_lehulum brand palette (purple + gold, kept from the previous design).
+class BrandColors {
+  BrandColors._();
 
   static const Color purple = Color(0xFF351044);
   static const Color purpleDark = Color(0xFF210B2B);

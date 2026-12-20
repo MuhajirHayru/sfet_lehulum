@@ -1,4 +1,4 @@
-/// ZIZI FASHION clothing taxonomy + measurement registry.
+/// sfet_lehulum clothing taxonomy + measurement registry.
 ///
 /// Structure: wear group (male/female) -> clothing category -> garment.
 /// Every garment references a measurement field set (centimetres) and its

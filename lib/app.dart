@@ -1,36 +1,37 @@
 import 'package:flutter/material.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 import 'data/auth_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/root_shell.dart';
 import 'state/settings_provider.dart';
-import 'util/zizi_colors.dart';
+import 'util/app_brand.dart';
+import 'util/brand_colors.dart';
 
-class TailorShopApp extends StatelessWidget {
-  const TailorShopApp({super.key});
+class SfetLehulumApp extends StatelessWidget {
+  const SfetLehulumApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final auth = context.watch<AuthService>();
     return MaterialApp(
-      title: 'ZIZU FASHION',
+      title: AppBrand.name,
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
       debugShowCheckedModeBanner: false,
-      // Purple + gold fashion palette from the approved ZIZI FASHION mockup.
+      // Purple + gold fashion palette.
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: ZiziColors.purple,
-          primary: ZiziColors.purple,
-          secondary: ZiziColors.gold,
+          seedColor: BrandColors.purple,
+          primary: BrandColors.purple,
+          secondary: BrandColors.gold,
           surface: Colors.white,
         ),
-        scaffoldBackgroundColor: ZiziColors.background,
+        scaffoldBackgroundColor: BrandColors.background,
         appBarTheme: const AppBarTheme(
-          backgroundColor: ZiziColors.purple,
+          backgroundColor: BrandColors.purple,
           foregroundColor: Colors.white,
           elevation: 0,
         ),
@@ -40,7 +41,7 @@ class TailorShopApp extends StatelessWidget {
           surfaceTintColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: ZiziColors.cardBorder),
+            side: const BorderSide(color: BrandColors.cardBorder),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
@@ -48,16 +49,16 @@ class TailorShopApp extends StatelessWidget {
           fillColor: Colors.white,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: ZiziColors.cardBorder),
+            borderSide: const BorderSide(color: BrandColors.cardBorder),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: ZiziColors.cardBorder),
+            borderSide: const BorderSide(color: BrandColors.cardBorder),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            backgroundColor: ZiziColors.purple,
+            backgroundColor: BrandColors.purple,
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
@@ -65,7 +66,7 @@ class TailorShopApp extends StatelessWidget {
           ),
         ),
         floatingActionButtonTheme: const FloatingActionButtonThemeData(
-          backgroundColor: ZiziColors.purple,
+          backgroundColor: BrandColors.purple,
           foregroundColor: Colors.white,
         ),
         navigationBarTheme: const NavigationBarThemeData(
@@ -74,11 +75,11 @@ class TailorShopApp extends StatelessWidget {
         ),
         chipTheme: ChipThemeData(
           backgroundColor: Colors.white,
-          selectedColor: ZiziColors.purple,
+          selectedColor: BrandColors.purple,
           checkmarkColor: Colors.white,
-          labelStyle: const TextStyle(color: ZiziColors.ink),
+          labelStyle: const TextStyle(color: BrandColors.ink),
           secondaryLabelStyle: const TextStyle(color: Colors.white),
-          side: const BorderSide(color: ZiziColors.cardBorder),
+          side: const BorderSide(color: BrandColors.cardBorder),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(999),
           ),

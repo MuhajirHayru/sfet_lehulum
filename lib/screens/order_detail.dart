@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 import '../data/garment_definitions.dart';
 import '../models.dart';
@@ -12,7 +12,7 @@ import '../util/format.dart';
 import '../widgets/garment_form.dart';
 import '../widgets/status_chip.dart';
 import '../data/report_service.dart';
-import '../util/zizi_colors.dart';
+import '../util/brand_colors.dart';
 import 'common.dart';
 import 'order_edit.dart';
 import 'payment_edit.dart';
@@ -103,11 +103,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       body: Column(
         children: [
           Container(
-            color: ZiziColors.purple,
+            color: BrandColors.purple,
             child: TabBar(
               controller: _tabController,
               isScrollable: true,
-              indicatorColor: ZiziColors.gold,
+              indicatorColor: BrandColors.gold,
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white70,
               tabs: [
@@ -334,7 +334,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Icon(Icons.checkroom,
-                            color: ZiziColors.purple),
+                            color: BrandColors.purple),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -521,7 +521,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: ZiziColors.purple),
+          Icon(icon, size: 18, color: BrandColors.purple),
           const SizedBox(width: 10),
           Expanded(child: Text(text)),
         ],
@@ -547,7 +547,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 width: 24,
                 height: 24,
                 decoration: BoxDecoration(
-                  color: isLast ? ZiziColors.purple : Colors.green,
+                  color: isLast ? BrandColors.purple : Colors.green,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
@@ -560,7 +560,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 Container(
                   width: 2,
                   height: 28,
-                  color: ZiziColors.cardBorder,
+                  color: BrandColors.cardBorder,
                 ),
             ],
           ),

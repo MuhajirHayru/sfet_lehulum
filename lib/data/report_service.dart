@@ -14,6 +14,7 @@ import '../util/ethiopian_calendar.dart' show formatGregorian, todayInAddis;
 import '../util/format.dart';
 import '../widgets/garment_form.dart' show garmentValuePairs;
 import '../widgets/status_chip.dart' show statusLabelEn;
+import '../util/app_brand.dart';
 
 /// Report generation: Excel-ready CSV exports, order-list PDF and printable
 /// measurement sheets. Everything is rendered with Noto Sans Ethiopic so
@@ -67,7 +68,7 @@ class ReportService {
         c?.registeredBy,
       ].map(_esc).join(','));
     }
-    return shop.writeCsv('zizi_orders', sb.toString());
+    return shop.writeCsv('${AppBrand.filePrefix}_orders', sb.toString());
   }
 
   static Future<String> saveCustomersCsv(
@@ -93,7 +94,7 @@ class ReportService {
         shop.ordersFor(c.id).length,
       ].map(_esc).join(','));
     }
-    return shop.writeCsv('zizi_customers', sb.toString());
+    return shop.writeCsv('${AppBrand.filePrefix}_customers', sb.toString());
   }
 
   // ---------- PDF documents ----------
@@ -109,7 +110,7 @@ class ReportService {
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text('ZIZU FASHION',
+              pw.Text(AppBrand.name,
                   style: pw.TextStyle(
                       fontSize: 20, fontWeight: pw.FontWeight.bold)),
               pw.Text(
@@ -148,7 +149,7 @@ class ReportService {
       List<ShopOrder> orders, ShopProvider shop) async {
     final doc = await _ordersPdf(orders, shop);
     final file = File(p.join(
-        (await _docsDir()).path, 'zizi_orders_${dayKey(todayInAddis())}.pdf'));
+        (await _docsDir()).path, '${AppBrand.filePrefix}_orders_${dayKey(todayInAddis())}.pdf'));
     await file.writeAsBytes(await doc.save());
     return file.path;
   }
@@ -184,7 +185,7 @@ class ReportService {
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            pw.Text('ZIZU FASHION',
+            pw.Text(AppBrand.name,
                 style:
                     pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
             pw.Text(l('Customer measurement sheet', 'የደንበኛ መጠን ማስታወሻ')),
@@ -258,7 +259,7 @@ class ReportService {
     final doc = await _measurementDoc(customer, shop, isAm);
     final file = File(p.join(
       (await _docsDir()).path,
-      'zizi_measurements_${customer.phone.isEmpty ? customer.id.substring(0, 8) : customer.phone}.pdf',
+      '${AppBrand.filePrefix}_measurements_${customer.phone.isEmpty ? customer.id.substring(0, 8) : customer.phone}.pdf',
     ));
     await file.writeAsBytes(await doc.save());
     return file.path;

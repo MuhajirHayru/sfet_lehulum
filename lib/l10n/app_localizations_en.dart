@@ -9,7 +9,7 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get appTitle => 'ZIZU FASHION';
+  String get appTitle => 'sfet_lehulum';
 
   @override
   String get tabHome => 'Home';
@@ -389,7 +389,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tagline => 'Tailor Management System';
 
   @override
-  String get thankYou => 'Thank you for choosing ZIZU FASHION';
+  String get thankYou => 'Thank you for choosing sfet_lehulum';
 
   @override
   String get goHome => 'Go to Home';

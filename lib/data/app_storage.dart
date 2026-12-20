@@ -4,10 +4,12 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-/// ZIZU FASHION permanent storage.
+import '../util/app_brand.dart';
+
+/// sfet_lehulum permanent storage.
 ///
 /// On Android the shop data lives in the public folder
-/// `/storage/emulated/0/ZIZU_FASHION` — visible in any file manager and
+/// `/storage/emulated/0/SFET_LEHULUM` — visible in any file manager and
 /// **not** deleted when the app is uninstalled or its data is cleared.
 /// It is granted through Android's "All files access" special permission
 /// (requested on first launch). If the user declines, the app falls back
@@ -16,6 +18,10 @@ class AppStorage {
   AppStorage._();
   static Directory? _base;
   static bool usingPublicStorage = false;
+
+  /// Root of the public storage area, shared by every brand variant so
+  /// data written by an earlier version of the app is found again.
+  static const String publicRoot = '/storage/emulated/0';
 
   /// Called once at startup before anything touches the disk.
   static Future<void> ensurePermissions() async {
@@ -37,7 +43,7 @@ class AppStorage {
       final legacy = await Permission.storage.isGranted;
       if (manage || legacy) {
         try {
-          final dir = Directory('/storage/emulated/0/ZIZU_FASHION');
+          final dir = Directory(p.join(publicRoot, AppBrand.storageFolder));
           if (!await dir.exists()) {
             await dir.create(recursive: true);
           }
@@ -70,16 +76,17 @@ class AppStorage {
 
   static Future<String> databasePath() async {
     final root = await base();
-    return p.join(root.path, 'zizi_fashion.db');
+    return p.join(root.path, AppBrand.databaseFile);
   }
 
-  /// Previous storage locations whose database should be carried over to
-  /// the permanent folder (private app storage and the old ZIZI_ folder).
+  /// Databases written by earlier releases, newest first in priority once
+  /// timestamps are compared. The public `ZIZU_FASHION` folder is where the
+  /// previous version of this app kept its data; it is carried over on the
+  /// first launch of sfet_lehulum so no shop loses its records.
   static Future<List<String>> legacyDatabasePaths() async {
-    // The public ZIZI_ folder holds the tester's newest data - check it
-    // before the older private copy.
     return [
-      '/storage/emulated/0/ZIZI_FASHION/zizi_fashion.db',
+      p.join(publicRoot, 'ZIZU_FASHION', 'zizi_fashion.db'),
+      p.join(publicRoot, 'ZIZI_FASHION', 'zizi_fashion.db'),
       p.join((await getApplicationDocumentsDirectory()).path,
           'zizi_fashion.db'),
     ];

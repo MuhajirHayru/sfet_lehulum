@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:tailor_shop/data/auth_service.dart';
-import 'package:tailor_shop/data/local_db.dart';
-import 'package:tailor_shop/main.dart';
-import 'package:tailor_shop/state/settings_provider.dart';
-import 'package:tailor_shop/state/shop_provider.dart';
+import 'package:sfet_lehulum/data/auth_service.dart';
+import 'package:sfet_lehulum/data/local_db.dart';
+import 'package:sfet_lehulum/main.dart';
+import 'package:sfet_lehulum/state/settings_provider.dart';
+import 'package:sfet_lehulum/state/shop_provider.dart';
 
 /// The exact startup bug from v4.0.1: the splash gate read the provider
 /// flags WITHOUT listening, so the app never left the splash screen
@@ -44,6 +44,6 @@ void main() {
 
     // Real app is now visible (home dashboard hero + tagline).
     expect(find.text('Tailor Management System'), findsOneWidget);
-    expect(find.text('ZIZU FASHION'), findsOneWidget);
+    expect(find.text('sfet_lehulum'), findsOneWidget);
   });
 }

@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:tailor_shop/l10n/app_localizations.dart';
+import 'package:sfet_lehulum/l10n/app_localizations.dart';
 import '../util/ethiopian_calendar.dart' show todayInAddis;
-import '../util/zizi_colors.dart';
+import '../util/brand_colors.dart';
 
 import 'new_order_wizard.dart';
 import 'order_detail.dart';
 
 /// Full-screen order confirmation (confetti + green check + gold Order ID
 /// chip + customer name + View Order / New Order buttons), matching the
-/// approved ZIZU FASHION mockup.
+/// approved design mockup.
 class OrderSuccessScreen extends StatelessWidget {
   const OrderSuccessScreen({
     super.key,
@@ -26,15 +26,15 @@ class OrderSuccessScreen extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     // Decorative confetti dots.
     const confetti = [
-      (0.12, 0.10, ZiziColors.gold, 14.0),
+      (0.12, 0.10, BrandColors.gold, 14.0),
       (0.30, 0.06, Color(0xFF6B278A), 10.0),
       (0.72, 0.08, Color(0xFF218B55), 12.0),
       (0.86, 0.16, Color(0xFFD64A4A), 10.0),
       (0.10, 0.22, Color(0xFF2F80ED), 10.0),
-      (0.90, 0.28, ZiziColors.gold, 14.0),
+      (0.90, 0.28, BrandColors.gold, 14.0),
       (0.06, 0.36, Color(0xFFBB6BD9), 10.0),
       (0.93, 0.44, Color(0xFF218B55), 12.0),
-      (0.14, 0.52, ZiziColors.gold, 10.0),
+      (0.14, 0.52, BrandColors.gold, 10.0),
       (0.88, 0.62, Color(0xFF6B278A), 10.0),
     ];
     final n = todayInAddis();
@@ -42,7 +42,7 @@ class OrderSuccessScreen extends StatelessWidget {
         '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
 
     return Scaffold(
-      backgroundColor: ZiziColors.cream,
+      backgroundColor: BrandColors.cream,
       body: Stack(
         children: [
           for (final (dx, dy, color, size) in confetti)
@@ -63,7 +63,7 @@ class OrderSuccessScreen extends StatelessWidget {
                   width: 96,
                   height: 96,
                   decoration: const BoxDecoration(
-                      color: ZiziColors.success, shape: BoxShape.circle),
+                      color: BrandColors.success, shape: BoxShape.circle),
                   child: const Icon(Icons.check, color: Colors.white, size: 56),
                 ),
                 const SizedBox(height: 20),
@@ -73,7 +73,7 @@ class OrderSuccessScreen extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
-                    color: ZiziColors.ink,
+                    color: BrandColors.ink,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -83,13 +83,13 @@ class OrderSuccessScreen extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
                   decoration: BoxDecoration(
-                    color: ZiziColors.gold,
+                    color: BrandColors.gold,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     orderNo,
                     style: const TextStyle(
-                      color: ZiziColors.purpleDark,
+                      color: BrandColors.purpleDark,
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 1,
