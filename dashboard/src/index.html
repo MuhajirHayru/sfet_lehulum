@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>sfet_lehulum — Admin</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='0.9em' font-size='90'>✂️</text></svg>" />
+</head>
+<body>
+  <!-- ============================== LOGIN ============================== -->
+  <div id="login-view" class="login-wrap hidden">
+    <form id="login-form" class="login-card">
+      <div class="login-logo">✂️</div>
+      <h1>sfet_lehulum</h1>
+      <p class="muted">Admin control panel</p>
+      <label>Admin email
+        <input id="login-email" type="email" autocomplete="username" required />
+      </label>
+      <label>Password
+        <input id="login-password" type="password" autocomplete="current-password" required />
+      </label>
+      <button id="login-btn" class="btn primary" type="submit">Sign in</button>
+      <p id="login-error" class="error hidden"></p>
+    </form>
+  </div>
+
+  <!-- ============================== SHELL ============================== -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="brand"><span class="logo">✂️</span> sfet_lehulum <span class="tag">admin</span></div>
+      <nav class="tabs" id="tabs">
+        <button data-tab="overview" class="tab active">Overview</button>
+        <button data-tab="users" class="tab">Users</button>
+        <button data-tab="plans" class="tab">Plans</button>
+        <button data-tab="audit" class="tab">Audit log</button>
+      </nav>
+      <button id="logout-btn" class="btn ghost small">Sign out</button>
+    </header>
+
+    <main class="content">
+      <!-- OVERVIEW -->
+      <section id="tab-overview" class="tab-panel">
+        <h2>Overview</h2>
+        <div class="stat-grid" id="stat-grid">
+          <div class="stat"><span id="st-total">–</span><label>Total users</label></div>
+          <div class="stat ok"><span id="st-active">–</span><label>Active</label></div>
+          <div class="stat warn"><span id="st-trial">–</span><label>On trial</label></div>
+          <div class="stat err"><span id="st-expired">–</span><label>Expired</label></div>
+          <div class="stat err"><span id="st-blocked">–</span><label>Blocked</label></div>
+          <div class="stat"><span id="st-new">–</span><label>New (7 days)</label></div>
+          <div class="stat"><span id="st-pending-dev">–</span><label>Device changes</label></div>
+        </div>
+        <div class="cards-row">
+          <div class="card chart-card">
+            <h3>User states</h3>
+            <canvas id="chart-states" height="220"></canvas>
+          </div>
+          <div class="card">
+            <h3>Revenue</h3>
+            <div class="rev-row"><span>Collected</span><strong id="rev-collected">–</strong></div>
+            <div class="rev-row"><span>Pending</span><strong id="rev-pending">–</strong></div>
+            <div class="rev-row"><span>Active subscriptions</span><strong id="rev-subs">–</strong></div>
+            <div class="rev-row"><span>New sign-ups (7d)</span><strong id="rev-new">–</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- USERS -->
+      <section id="tab-users" class="tab-panel hidden">
+        <div class="toolbar">
+          <h2>Users</h2>
+          <input id="user-search" type="search" placeholder="Search name, phone, address…" />
+          <select id="user-filter">
+            <option value="all">All</option>
+            <option value="active">Active</option>
+            <option value="trial">On trial</option>
+            <option value="expired">Expired</option>
+            <option value="blocked">Blocked</option>
+            <option value="unapproved">Needs approval</option>
+            <option value="pending_device">Device change pending</option>
+          </select>
+          <button id="user-refresh" class="btn small">Refresh</button>
+        </div>
+        <div class="table-wrap card">
+          <table id="users-table">
+            <thead>
+              <tr><th>Name</th><th>Phone</th><th>Status</th><th>Plan</th><th>Access</th><th>Device</th><th>Registered</th><th></th></tr>
+            </thead>
+            <tbody id="users-body"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <p id="users-empty" class="muted hidden">No matching users.</p>
+      </section>
+
+      <!-- PLANS -->
+      <section id="tab-plans" class="tab-panel hidden">
+        <div class="toolbar">
+          <h2>Plans</h2>
+          <button id="plan-new" class="btn primary small">+ New plan</button>
+        </div>
+        <div class="table-wrap card">
+          <table id="plans-table">
+            <thead><tr><th>Name</th><th>Duration</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+            <tbody id="plans-body"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <p class="muted">Deleted plans are archived (kept for payment history) rather than removed.</p>
+      </section>
+
+      <!-- AUDIT -->
+      <section id="tab-audit" class="tab-panel hidden">
+        <div class="toolbar">
+          <h2>Audit log</h2>
+          <select id="audit-action">
+            <option value="">All actions</option>
+          </select>
+          <button id="audit-refresh" class="btn small">Refresh</button>
+        </div>
+        <div class="table-wrap card">
+          <table id="audit-table">
+            <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+            <tbody id="audit-body"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="audit-more" class="btn small">Load more</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================= USER DETAIL ========================= -->
+  <dialog id="user-dialog" class="dialog">
+    <div id="user-detail" class="dialog-body"></div>
+  </dialog>
+
+  <!-- ========================= PLAN EDITOR ========================= -->
+  <dialog id="plan-dialog" class="dialog">
+    <form id="plan-form" class="dialog-body">
+      <h3 id="plan-dialog-title">New plan</h3>
+      <input type="hidden" id="plan-id" />
+      <label>Name<input id="plan-name" required maxlength="80" /></label>
+      <label>Description<input id="plan-desc" maxlength="300" /></label>
+      <label>Duration (days)<input id="plan-duration" type="number" min="1" max="3650" required /></label>
+      <label>Amount<input id="plan-amount" type="number" min="0" step="0.01" required /></label>
+      <label>Currency<input id="plan-currency" value="ETB" maxlength="8" /></label>
+      <label class="check"><input id="plan-active" type="checkbox" checked /> Active</label>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save plan</button>
+      </div>
+      <p id="plan-error" class="error hidden"></p>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
