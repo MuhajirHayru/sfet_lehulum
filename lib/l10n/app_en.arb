@@ -72,7 +72,9 @@
   "advanceNext": "Next: {status}",
   "@advanceNext": {
     "placeholders": {
-      "status": {"type": "String"}
+      "status": {
+        "type": "String"
+      }
     }
   },
   "fullyPaid": "Fully paid",
@@ -99,10 +101,9 @@
   "loginTitle": "Login to continue",
   "wrongCredentials": "Wrong username or password",
   "usernameTooShort": "Username must be at least 3 characters",
-  "passwordTooShort": "Password must be at least 4 characters",
+  "passwordTooShort": "Password must be at least 8 characters",
   "passwordsDoNotMatch": "Passwords do not match",
   "exportData": "Export backup",
-
   "stepCustomer": "Customer",
   "stepGarments": "Clothing",
   "stepMeasurements": "Measurements",
@@ -135,7 +136,7 @@
   "goHome": "Go to Home",
   "orderSuccessTitle": "Order successfully registered!",
   "recentOrders": "Recent orders",
-    "tabReports": "Reports",
+  "tabReports": "Reports",
   "tabMore": "More",
   "statInProgress": "In progress",
   "viewCustomer": "View customer",
@@ -152,7 +153,9 @@
   "welcome": "Welcome, {name}",
   "@welcome": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "fieldGender": "Gender",
@@ -219,14 +222,77 @@
   "savedPath": "Saved to:\n{path}",
   "@savedPath": {
     "placeholders": {
-      "path": {"type": "String"}
+      "path": {
+        "type": "String"
+      }
     }
   },
   "exportDone": "Backup saved to:\n{path}",
   "@exportDone": {
     "placeholders": {
-      "path": {"type": "String"}
+      "path": {
+        "type": "String"
+      }
     }
   },
-  "exportFailed": "Could not create backup"
+  "exportFailed": "Could not create backup",
+  "createAccount": "Create account",
+  "signUp": "Sign up",
+  "noAccountSignUp": "No account yet? Sign up",
+  "haveAccountSignIn": "Already have an account? Sign in",
+  "trialNote": "Every new account starts with a 14-day free trial.",
+  "addressRequired": "Please enter your address",
+  "weakPassword": "Password must be at least 8 characters",
+  "phoneInUse": "An account with this phone number already exists",
+  "tooManyAttempts": "Too many attempts. Please wait and try again.",
+  "noInternet": "No internet connection. Check your network and try again.",
+  "genericError": "Something went wrong. Please try again.",
+  "blockedMsg": "This account has been blocked. Contact the admin.",
+  "deviceInUseMsg": "This device is already registered to another account. Contact the admin.",
+  "devicePendingMsg": "This account is locked to another device. Ask the admin to approve the change.",
+  "biometricLogin": "Use fingerprint / Face ID",
+  "enableBiometricTitle": "Enable biometric login",
+  "enableBiometricBody": "Unlock the app with your fingerprint or Face ID instead of your password? Your credentials stay on this device only.",
+  "notNow": "Not now",
+  "enable": "Enable",
+  "biometricEnabled": "Biometric login enabled",
+  "biometricFailed": "Biometric login failed. Use your phone and password.",
+  "lockedTitle": "Access locked",
+  "trialExpiredTitle": "Trial finished",
+  "trialExpiredBody": "Your 14-day free trial has ended. Contact the admin to continue using the app.",
+  "blockedTitle": "Account blocked",
+  "revokedBody": "Your access has been removed by the admin. Contact the admin for help.",
+  "devicePendingTitle": "Device change pending",
+  "devicePendingBody": "You signed in from a new device. An admin must approve this device before you can continue.",
+  "deviceInUseTitle": "Device already registered",
+  "contactAdmin": "Please contact the admin.",
+  "refreshAccess": "Check again",
+  "signOut": "Sign out",
+  "signOutConfirm": "Sign out of this account? Biometric login will be removed on this device.",
+  "offlineBanner": "Offline — using your last verified access",
+  "accountSection": "Account",
+  "editProfile": "Edit profile",
+  "saved": "Saved",
+  "trialStatus": "Free trial — {days} days left",
+  "@trialStatus": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "planStatus": "Subscription active — {days} days left",
+  "@planStatus": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "planUnlimited": "Subscription active",
+  "approvedUnlimited": "Access approved by admin",
+  "contactAdminRenew": "To renew, contact the admin.",
+  "biometricDesc": "Unlock the app with fingerprint / Face ID",
+  "biometricConfirmTitle": "Confirm your password",
+  "dataStoredLocallyDesc": "Shop records stay on this phone. Only your account status uses the internet."
 }

@@ -295,7 +295,7 @@ class AppLocalizationsAm extends AppLocalizations {
   String get usernameTooShort => 'የተጠቃሚ ስም ቢሞላ 3 ፊደላት አለበት።';
 
   @override
-  String get passwordTooShort => 'የይለፍ ቃል ቢሞላ 4 ፊደላት አለበት።';
+  String get passwordTooShort => 'የይለፍ ቃል ቢሞላ 8 ፊደላት አለበት';
 
   @override
   String get passwordsDoNotMatch => 'የይለፍ ቃሎቹ አይመሳሰሉም።';
@@ -641,4 +641,148 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get exportFailed => 'ቅጂ ማውጣት አልተሳካም';
+
+  @override
+  String get createAccount => 'መለያ መፍጠር';
+
+  @override
+  String get signUp => 'ተመዝገብ';
+
+  @override
+  String get noAccountSignUp => 'እስካሁን መለያ የለዎትም? ይመዝገቡ';
+
+  @override
+  String get haveAccountSignIn => 'መለያ አለዎት? ይግቡ';
+
+  @override
+  String get trialNote => 'እያንዳንዱ አዲስ መለያ በ14 ቀን ነጻ ሙከራ ይጀምራል።';
+
+  @override
+  String get addressRequired => 'እባክዎ አድራሻዎን ያስገቡ';
+
+  @override
+  String get weakPassword => 'የይለፍ ቃል ቢሞላ 8 ፊደላት አለበት';
+
+  @override
+  String get phoneInUse => 'በዚህ ስልክ ቁጥር መለያ አስቀድሞ አለ';
+
+  @override
+  String get tooManyAttempts => 'በጣም ብዙ ሙከራዎች። እባክዎ ተጠብቀው እንደገና ይሞክሩ።';
+
+  @override
+  String get noInternet => 'የበይነመረብ ግንኙነት የለም። ኔትዎርክዎን ያረጋግጡ እና እንደገና ይሞክሩ።';
+
+  @override
+  String get genericError => 'ችግር ተፈጥሯል። እባክዎ እንደገና ይሞክሩ።';
+
+  @override
+  String get blockedMsg => 'ይህ መለያ ታግዷል። አስተዳዳሪውን ያግኙ።';
+
+  @override
+  String get deviceInUseMsg => 'ይህ ስልክ ከሌላ መለያ ጋር ተመዝግቧል። አስተዳዳሪውን ያግኙ።';
+
+  @override
+  String get devicePendingMsg =>
+      'ይህ መለያ በሌላ ስልክ ላይ ተቆልፏል። ለውጡን አስተዳዳሪው እንዲያጸድቅ ይጠይቁ።';
+
+  @override
+  String get biometricLogin => 'የአሻራ / የመንገጃ አጠቃቀም';
+
+  @override
+  String get enableBiometricTitle => 'ባዮሜትሪክ ግባታ ማስነሳት';
+
+  @override
+  String get enableBiometricBody =>
+      'መተግበሪያውን በይለፍ ቃልዎ ፈንታ በአሻራዎ ወይም በመንገጃዎ ለመክፈት ይፈልጋሉ? መረጃዎ በዚህ ስልክ ብቻ ይቀመጣል።';
+
+  @override
+  String get notNow => 'አሁን አይደለም';
+
+  @override
+  String get enable => 'አስነሳ';
+
+  @override
+  String get biometricEnabled => 'ባዮሜትሪክ ግባታ ተነስቷል';
+
+  @override
+  String get biometricFailed => 'ባዮሜትሪክ ግባታ አልተሳካም። ስልክዎንና የይለፍ ቃልዎን ይጠቀሙ።';
+
+  @override
+  String get lockedTitle => 'መዳረሻ ተቆልፏል';
+
+  @override
+  String get trialExpiredTitle => 'ነጻ ሙከራው አልቋል';
+
+  @override
+  String get trialExpiredBody =>
+      'የ14 ቀን ነጻ ሙከራዎ አልቋል። መተግበሪያውን ለመቀጠል አስተዳዳሪውን ያግኙ።';
+
+  @override
+  String get blockedTitle => 'መለያ ታግዷል';
+
+  @override
+  String get revokedBody => 'የመዳረሻ ፈቃድዎ በአስተዳዳሪ ተስርዟል። እባክዎ አስተዳዳሪውን ያግኙ።';
+
+  @override
+  String get devicePendingTitle => 'የስልክ ለውጥ በመጠባበቅ ላይ';
+
+  @override
+  String get devicePendingBody =>
+      'ከአዲስ ስልክ ግብተዋል። ለመቀጠል አስተዳዳሪው ይህን ስልክ ማጽደቅ አለበት።';
+
+  @override
+  String get deviceInUseTitle => 'ስልክ አስቀድሞ ተመዝግቧል';
+
+  @override
+  String get contactAdmin => 'እባክዎ አስተዳዳሪውን ያግኙ።';
+
+  @override
+  String get refreshAccess => 'እንደገና ይፈትሹ';
+
+  @override
+  String get signOut => 'ውጣ';
+
+  @override
+  String get signOutConfirm => 'ከዚህ መለያ ውጣ? ባዮሜትሪክ ግባታ ከዚህ ስልክ ይሻሻላል።';
+
+  @override
+  String get offlineBanner => 'ከመስመር ውጪ — የመጨረሻውን የተረጋገጠ ፈቃድ በመጠቀም ላይ';
+
+  @override
+  String get accountSection => 'መለያ';
+
+  @override
+  String get editProfile => 'መገለጫ ማስተካከል';
+
+  @override
+  String get saved => 'ተቀምጧል';
+
+  @override
+  String trialStatus(int days) {
+    return 'ነጻ ሙከራ — $days ቀን ቀርቷል';
+  }
+
+  @override
+  String planStatus(int days) {
+    return 'ደንበኝነት ንቁ — $days ቀን ቀርቷል';
+  }
+
+  @override
+  String get planUnlimited => 'ደንበኝነት ንቁ ነው';
+
+  @override
+  String get approvedUnlimited => 'ፈቃድ በአስተዳዳሪ ጸድቋል';
+
+  @override
+  String get contactAdminRenew => 'ለማደስ አስተዳዳሪውን ያግኙ።';
+
+  @override
+  String get biometricDesc => 'መተግበሪያውን በአሻራ / መንገጃ ይክፈቱ';
+
+  @override
+  String get biometricConfirmTitle => 'የይለፍ ቃልዎን ያረጋግጡ';
+
+  @override
+  String get dataStoredLocallyDesc =>
+      'የሱቅ መዛሙርና በዚህ ስልክ ይቀመጣሉ። የመለያ ሁኔታዎ ብቻ በበይነመረብ ይሰራል።';
 }

@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:sfet_lehulum/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
-import 'data/auth_service.dart';
+import 'screens/locked_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/root_shell.dart';
+import 'services/account_provider.dart';
 import 'state/settings_provider.dart';
-import 'util/app_brand.dart';
 import 'util/brand_colors.dart';
 
 class SfetLehulumApp extends StatelessWidget {
@@ -15,9 +15,9 @@ class SfetLehulumApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
-    final auth = context.watch<AuthService>();
+    final account = context.watch<AccountProvider>();
     return MaterialApp(
-      title: AppBrand.name,
+      title: 'sfet_lehulum',
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
       debugShowCheckedModeBanner: false,
       // Purple + gold fashion palette.
@@ -88,8 +88,12 @@ class SfetLehulumApp extends StatelessWidget {
       locale: settings.locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
-      // While the app lock is active the login screen comes first.
-      home: auth.locked ? const LoginScreen() : const RootShell(),
+      // The account gate decides what the user sees.
+      home: switch (account.phase) {
+        AccountPhase.signedOut => const LoginScreen(),
+        AccountPhase.locked => const LockedScreen(),
+        _ => const RootShell(),
+      },
     );
   }
 }

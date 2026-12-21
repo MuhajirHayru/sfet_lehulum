@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:sfet_lehulum/data/auth_service.dart';
 import 'package:sfet_lehulum/data/local_db.dart';
 import 'package:sfet_lehulum/main.dart';
+import 'package:sfet_lehulum/services/account_provider.dart';
 import 'package:sfet_lehulum/state/settings_provider.dart';
 import 'package:sfet_lehulum/state/shop_provider.dart';
 
@@ -14,16 +14,16 @@ void main() {
   testWidgets('splash gives way to the real app when loading finishes',
       (tester) async {
     final settings = SettingsProvider();
-    final auth = AuthService();
+    final account = AccountProvider();
     final shop = ShopProvider(LocalDb.instance);
 
     await tester.pumpWidget(MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: settings),
-        ChangeNotifierProvider.value(value: auth),
+        ChangeNotifierProvider.value(value: account),
         ChangeNotifierProvider.value(value: shop),
       ],
-      child: AppRoot(settings: settings, auth: auth, shop: shop),
+      child: AppRoot(settings: settings, account: account, shop: shop),
     ));
     await tester.pump();
 
@@ -33,17 +33,16 @@ void main() {
     // Startup finishes -> providers notify -> the gate must rebuild.
     settings.loaded = true;
     settings.notifyListeners();
-    auth.loaded = true;
-    auth.notifyListeners();
     shop.loaded = true;
     shop.notifyListeners();
+    // Signed out: the login screen appears (not the splash).
+    account.debugSetPhase(AccountPhase.signedOut);
     // Advance the fake clock past the startup timeout timers, then settle.
     await tester.pump(const Duration(seconds: 31));
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
 
-    // Real app is now visible (home dashboard hero + tagline).
-    expect(find.text('Tailor Management System'), findsOneWidget);
+    // The login screen is now visible (brand title inside the card).
     expect(find.text('sfet_lehulum'), findsOneWidget);
   });
 }

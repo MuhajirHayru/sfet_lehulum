@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sfet_lehulum/l10n/app_localizations.dart';
-import 'package:sfet_lehulum/data/auth_service.dart';
+import 'package:sfet_lehulum/services/account_provider.dart';
 import 'package:sfet_lehulum/data/local_db.dart';
 import 'package:sfet_lehulum/screens/new_order_wizard.dart';
 import 'package:sfet_lehulum/state/settings_provider.dart';
@@ -17,7 +17,7 @@ void main() {
     await tester.pumpWidget(MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
-        ChangeNotifierProvider(create: (_) => AuthService()),
+        ChangeNotifierProvider.value(value: AccountProvider()..debugSetPhase(AccountPhase.allowed)),
         ChangeNotifierProvider(create: (_) => ShopProvider(LocalDb.instance)),
       ],
       child: MaterialApp(

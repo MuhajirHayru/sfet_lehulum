@@ -296,7 +296,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usernameTooShort => 'Username must be at least 3 characters';
 
   @override
-  String get passwordTooShort => 'Password must be at least 4 characters';
+  String get passwordTooShort => 'Password must be at least 8 characters';
 
   @override
   String get passwordsDoNotMatch => 'Passwords do not match';
@@ -643,4 +643,153 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exportFailed => 'Could not create backup';
+
+  @override
+  String get createAccount => 'Create account';
+
+  @override
+  String get signUp => 'Sign up';
+
+  @override
+  String get noAccountSignUp => 'No account yet? Sign up';
+
+  @override
+  String get haveAccountSignIn => 'Already have an account? Sign in';
+
+  @override
+  String get trialNote => 'Every new account starts with a 14-day free trial.';
+
+  @override
+  String get addressRequired => 'Please enter your address';
+
+  @override
+  String get weakPassword => 'Password must be at least 8 characters';
+
+  @override
+  String get phoneInUse => 'An account with this phone number already exists';
+
+  @override
+  String get tooManyAttempts => 'Too many attempts. Please wait and try again.';
+
+  @override
+  String get noInternet =>
+      'No internet connection. Check your network and try again.';
+
+  @override
+  String get genericError => 'Something went wrong. Please try again.';
+
+  @override
+  String get blockedMsg => 'This account has been blocked. Contact the admin.';
+
+  @override
+  String get deviceInUseMsg =>
+      'This device is already registered to another account. Contact the admin.';
+
+  @override
+  String get devicePendingMsg =>
+      'This account is locked to another device. Ask the admin to approve the change.';
+
+  @override
+  String get biometricLogin => 'Use fingerprint / Face ID';
+
+  @override
+  String get enableBiometricTitle => 'Enable biometric login';
+
+  @override
+  String get enableBiometricBody =>
+      'Unlock the app with your fingerprint or Face ID instead of your password? Your credentials stay on this device only.';
+
+  @override
+  String get notNow => 'Not now';
+
+  @override
+  String get enable => 'Enable';
+
+  @override
+  String get biometricEnabled => 'Biometric login enabled';
+
+  @override
+  String get biometricFailed =>
+      'Biometric login failed. Use your phone and password.';
+
+  @override
+  String get lockedTitle => 'Access locked';
+
+  @override
+  String get trialExpiredTitle => 'Trial finished';
+
+  @override
+  String get trialExpiredBody =>
+      'Your 14-day free trial has ended. Contact the admin to continue using the app.';
+
+  @override
+  String get blockedTitle => 'Account blocked';
+
+  @override
+  String get revokedBody =>
+      'Your access has been removed by the admin. Contact the admin for help.';
+
+  @override
+  String get devicePendingTitle => 'Device change pending';
+
+  @override
+  String get devicePendingBody =>
+      'You signed in from a new device. An admin must approve this device before you can continue.';
+
+  @override
+  String get deviceInUseTitle => 'Device already registered';
+
+  @override
+  String get contactAdmin => 'Please contact the admin.';
+
+  @override
+  String get refreshAccess => 'Check again';
+
+  @override
+  String get signOut => 'Sign out';
+
+  @override
+  String get signOutConfirm =>
+      'Sign out of this account? Biometric login will be removed on this device.';
+
+  @override
+  String get offlineBanner => 'Offline — using your last verified access';
+
+  @override
+  String get accountSection => 'Account';
+
+  @override
+  String get editProfile => 'Edit profile';
+
+  @override
+  String get saved => 'Saved';
+
+  @override
+  String trialStatus(int days) {
+    return 'Free trial — $days days left';
+  }
+
+  @override
+  String planStatus(int days) {
+    return 'Subscription active — $days days left';
+  }
+
+  @override
+  String get planUnlimited => 'Subscription active';
+
+  @override
+  String get approvedUnlimited => 'Access approved by admin';
+
+  @override
+  String get contactAdminRenew => 'To renew, contact the admin.';
+
+  @override
+  String get biometricDesc => 'Unlock the app with fingerprint / Face ID';
+
+  @override
+  String get biometricConfirmTitle => 'Confirm your password';
+
+  @override
+  String get dataStoredLocallyDesc =>
+      'Shop records stay on this phone. Only your account status uses the internet.';
 }

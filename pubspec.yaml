@@ -5,7 +5,7 @@ version: 5.0.0+12
 
 environment:
   # Dart 3.0 = Flutter 3.10; keeps compatibility with older installed SDKs too.
-  sdk: ">=3.0.0 <4.0.0"
+  sdk: ">=3.12.0 <4.0.0"
 
 dependencies:
   flutter:
@@ -24,6 +24,19 @@ dependencies:
   printing: ^5.11.0
   image_picker: ^1.0.0
   permission_handler: ^11.3.0
+  # Firebase backend: auth, callables, app attestation.
+  firebase_core: ^5.3.0
+  firebase_auth: ^7.2.0
+  cloud_functions: ^7.2.0
+  firebase_app_check: ^0.5.3
+  # Biometric unlock + secure credential storage (Keystore / Keychain).
+  local_auth: ^3.0.4
+  flutter_secure_storage: ^11.2.0
+  # Stable device identity for device binding.
+  device_info_plus: ^13.3.0
+  package_info_plus: ^10.2.2
+  # Ed25519 verification of signed access grants.
+  cryptography: ^2.9.0
 
 dev_dependencies:
   flutter_test:

@@ -63,7 +63,7 @@ import 'app_localizations_en.dart';
 /// property.
 abstract class AppLocalizations {
   AppLocalizations(String locale)
-      : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -86,16 +86,16 @@ abstract class AppLocalizations {
   /// of delegates is preferred or required.
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
-    delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-  ];
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
 
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
     Locale('am'),
-    Locale('en')
+    Locale('en'),
   ];
 
   /// No description provided for @appTitle.
@@ -665,7 +665,7 @@ abstract class AppLocalizations {
   /// No description provided for @passwordTooShort.
   ///
   /// In en, this message translates to:
-  /// **'Password must be at least 4 characters'**
+  /// **'Password must be at least 8 characters'**
   String get passwordTooShort;
 
   /// No description provided for @passwordsDoNotMatch.
@@ -1345,6 +1345,276 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not create backup'**
   String get exportFailed;
+
+  /// No description provided for @createAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Create account'**
+  String get createAccount;
+
+  /// No description provided for @signUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign up'**
+  String get signUp;
+
+  /// No description provided for @noAccountSignUp.
+  ///
+  /// In en, this message translates to:
+  /// **'No account yet? Sign up'**
+  String get noAccountSignUp;
+
+  /// No description provided for @haveAccountSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Already have an account? Sign in'**
+  String get haveAccountSignIn;
+
+  /// No description provided for @trialNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Every new account starts with a 14-day free trial.'**
+  String get trialNote;
+
+  /// No description provided for @addressRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter your address'**
+  String get addressRequired;
+
+  /// No description provided for @weakPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Password must be at least 8 characters'**
+  String get weakPassword;
+
+  /// No description provided for @phoneInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'An account with this phone number already exists'**
+  String get phoneInUse;
+
+  /// No description provided for @tooManyAttempts.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many attempts. Please wait and try again.'**
+  String get tooManyAttempts;
+
+  /// No description provided for @noInternet.
+  ///
+  /// In en, this message translates to:
+  /// **'No internet connection. Check your network and try again.'**
+  String get noInternet;
+
+  /// No description provided for @genericError.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Please try again.'**
+  String get genericError;
+
+  /// No description provided for @blockedMsg.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has been blocked. Contact the admin.'**
+  String get blockedMsg;
+
+  /// No description provided for @deviceInUseMsg.
+  ///
+  /// In en, this message translates to:
+  /// **'This device is already registered to another account. Contact the admin.'**
+  String get deviceInUseMsg;
+
+  /// No description provided for @devicePendingMsg.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is locked to another device. Ask the admin to approve the change.'**
+  String get devicePendingMsg;
+
+  /// No description provided for @biometricLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Use fingerprint / Face ID'**
+  String get biometricLogin;
+
+  /// No description provided for @enableBiometricTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable biometric login'**
+  String get enableBiometricTitle;
+
+  /// No description provided for @enableBiometricBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock the app with your fingerprint or Face ID instead of your password? Your credentials stay on this device only.'**
+  String get enableBiometricBody;
+
+  /// No description provided for @notNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get notNow;
+
+  /// No description provided for @enable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable'**
+  String get enable;
+
+  /// No description provided for @biometricEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Biometric login enabled'**
+  String get biometricEnabled;
+
+  /// No description provided for @biometricFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Biometric login failed. Use your phone and password.'**
+  String get biometricFailed;
+
+  /// No description provided for @lockedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Access locked'**
+  String get lockedTitle;
+
+  /// No description provided for @trialExpiredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Trial finished'**
+  String get trialExpiredTitle;
+
+  /// No description provided for @trialExpiredBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your 14-day free trial has ended. Contact the admin to continue using the app.'**
+  String get trialExpiredBody;
+
+  /// No description provided for @blockedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account blocked'**
+  String get blockedTitle;
+
+  /// No description provided for @revokedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your access has been removed by the admin. Contact the admin for help.'**
+  String get revokedBody;
+
+  /// No description provided for @devicePendingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Device change pending'**
+  String get devicePendingTitle;
+
+  /// No description provided for @devicePendingBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You signed in from a new device. An admin must approve this device before you can continue.'**
+  String get devicePendingBody;
+
+  /// No description provided for @deviceInUseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Device already registered'**
+  String get deviceInUseTitle;
+
+  /// No description provided for @contactAdmin.
+  ///
+  /// In en, this message translates to:
+  /// **'Please contact the admin.'**
+  String get contactAdmin;
+
+  /// No description provided for @refreshAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get refreshAccess;
+
+  /// No description provided for @signOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get signOut;
+
+  /// No description provided for @signOutConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out of this account? Biometric login will be removed on this device.'**
+  String get signOutConfirm;
+
+  /// No description provided for @offlineBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline — using your last verified access'**
+  String get offlineBanner;
+
+  /// No description provided for @accountSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Account'**
+  String get accountSection;
+
+  /// No description provided for @editProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit profile'**
+  String get editProfile;
+
+  /// No description provided for @saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get saved;
+
+  /// No description provided for @trialStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Free trial — {days} days left'**
+  String trialStatus(int days);
+
+  /// No description provided for @planStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription active — {days} days left'**
+  String planStatus(int days);
+
+  /// No description provided for @planUnlimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription active'**
+  String get planUnlimited;
+
+  /// No description provided for @approvedUnlimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Access approved by admin'**
+  String get approvedUnlimited;
+
+  /// No description provided for @contactAdminRenew.
+  ///
+  /// In en, this message translates to:
+  /// **'To renew, contact the admin.'**
+  String get contactAdminRenew;
+
+  /// No description provided for @biometricDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock the app with fingerprint / Face ID'**
+  String get biometricDesc;
+
+  /// No description provided for @biometricConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm your password'**
+  String get biometricConfirmTitle;
+
+  /// No description provided for @dataStoredLocallyDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop records stay on this phone. Only your account status uses the internet.'**
+  String get dataStoredLocallyDesc;
 }
 
 class _AppLocalizationsDelegate
@@ -1374,8 +1644,9 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
   }
 
   throw FlutterError(
-      'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
-      'an issue with the localizations generation tool. Please file an issue '
-      'on GitHub with a reproducible sample app and the gen-l10n configuration '
-      'that was used.');
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
 }

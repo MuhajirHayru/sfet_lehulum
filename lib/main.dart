@@ -2,14 +2,19 @@ import 'dart:io';
 
 import 'dart:async';
 
+import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
 import 'data/app_storage.dart';
-import 'data/auth_service.dart';
 import 'data/local_db.dart';
+import 'firebase_options.dart' as opts;
+import 'services/account_provider.dart';
 import 'state/settings_provider.dart';
 import 'state/shop_provider.dart';
 import 'util/app_brand.dart';
@@ -30,32 +35,76 @@ Future<void> main() async {
   };
 
   final settings = SettingsProvider();
-  final auth = AuthService();
   final shop = ShopProvider(LocalDb.instance);
+  final account = AccountProvider();
 
   // Render the branded splash IMMEDIATELY - never a black screen - then
-  // run startup (permissions, database, data load) in the background.
+  // run startup (Firebase, permissions, database, data load) in the
+  // background.
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: settings),
-        ChangeNotifierProvider.value(value: auth),
         ChangeNotifierProvider.value(value: shop),
+        ChangeNotifierProvider.value(value: account),
       ],
       child: AppRoot(
         settings: settings,
-        auth: auth,
+        account: account,
         shop: shop,
       ),
     ),
   );
 }
 
+Future<void> _startup(SettingsProvider settings, ShopProvider shop, AccountProvider account) async {
+  // Firebase first: everything account-related depends on it.
+  try {
+    await Firebase.initializeApp(options: opts.firebaseOptions);
+    if (opts.useFirebaseEmulators && !kIsWeb) {
+      FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
+      FirebaseFunctions.instanceFor(
+        region: AccountProvider.functionsRegion,
+      ).useFunctionsEmulator('127.0.0.1', 5001);
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: const AndroidDebugProvider(),
+        providerApple: const AppleDebugProvider(),
+      );
+    } else {
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: const AndroidPlayIntegrityProvider(),
+        providerApple: const AppleDeviceCheckProvider(),
+      );
+    }
+  } catch (e) {
+    _logCrash('firebase init: $e', '');
+    // Without Firebase the app cannot sign in; the login screen will show
+    // the error when the user tries.
+  }
+
+  // Permissions must NEVER block startup: request in the background with
+  // a timeout; if the user grants later, data migrates on next launch.
+  unawaited(AppStorage.ensurePermissions()
+      .timeout(const Duration(seconds: 10), onTimeout: () {}));
+
+  try {
+    await settings.load().timeout(const Duration(seconds: 15));
+    await account.load().timeout(const Duration(seconds: 20));
+    await shop.loadAll().timeout(const Duration(seconds: 30));
+  } catch (e) {
+    _logCrash('startup: $e', '');
+    // Force the app open even if a step failed or timed out - the
+    // providers notify and the UI shows whatever loaded.
+    settings.markLoaded();
+    account.markStartupFailed();
+    shop.markLoaded();
+  }
+}
+
 Future<void> _logCrash(String message, String stack) async {
   try {
     final dir = await AppStorage.base();
-    final file = File(
-        '${dir.path}${Platform.pathSeparator}crash_log.txt');
+    final file = File('${dir.path}${Platform.pathSeparator}crash_log.txt');
     await file.writeAsString(
       '${DateTime.now().toIso8601String()}\n$message\n$stack\n\n',
       mode: FileMode.append,
@@ -68,22 +117,23 @@ Future<void> _logCrash(String message, String stack) async {
 
 /// Shows the brand splash until startup finished, then the real app.
 class AppRoot extends StatelessWidget {
-  const AppRoot({super.key, 
+  const AppRoot({
+    super.key,
     required this.settings,
-    required this.auth,
+    required this.account,
     required this.shop,
   });
 
   final SettingsProvider settings;
-  final AuthService auth;
+  final AccountProvider account;
   final ShopProvider shop;
 
   @override
   Widget build(BuildContext context) {
     // Watch (not just read) so this widget rebuilds when loading finishes.
     final ready = context.watch<SettingsProvider>().loaded &&
-        context.watch<AuthService>().loaded &&
-        context.watch<ShopProvider>().loaded;
+        context.watch<ShopProvider>().loaded &&
+        context.watch<AccountProvider>().phase != AccountPhase.loading;
     if (!ready) {
       return const MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -111,32 +161,15 @@ class _SplashScreenState extends State<_SplashScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_started) return;
       _started = true;
-      _startup();
+      _runStartup();
     });
   }
 
-  Future<void> _startup() async {
+  Future<void> _runStartup() async {
     final settings = context.read<SettingsProvider>();
-    final auth = context.read<AuthService>();
+    final account = context.read<AccountProvider>();
     final shop = context.read<ShopProvider>();
-
-    // Permissions must NEVER block startup: request in the background with
-    // a timeout; if the user grants later, data migrates on next launch.
-    unawaited(AppStorage.ensurePermissions()
-        .timeout(const Duration(seconds: 10), onTimeout: () {}));
-
-    try {
-      await settings.load().timeout(const Duration(seconds: 15));
-      await auth.load().timeout(const Duration(seconds: 15));
-      await shop.loadAll().timeout(const Duration(seconds: 30));
-    } catch (e) {
-      _logCrash('startup: $e', '');
-      // Force the app open even if a step failed or timed out - the
-      // providers notify and the UI shows whatever loaded.
-      settings.markLoaded();
-      auth.markLoaded();
-      shop.markLoaded();
-    }
+    await _startup(settings, shop, account);
   }
 
   @override
@@ -147,7 +180,7 @@ class _SplashScreenState extends State<_SplashScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.checkroom, color: BrandColors.gold, size: 44),
+            const Icon(Icons.content_cut, color: BrandColors.gold, size: 44),
             const SizedBox(height: 8),
             const Text(
               AppBrand.name,

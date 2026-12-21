@@ -94,10 +94,9 @@
   "loginTitle": "ለመቀጠል ይግቡ",
   "wrongCredentials": "የተጠቃሚ ስም ወይም የይለፍ ቃል ተሳስቷል።",
   "usernameTooShort": "የተጠቃሚ ስም ቢሞላ 3 ፊደላት አለበት።",
-  "passwordTooShort": "የይለፍ ቃል ቢሞላ 4 ፊደላት አለበት።",
+  "passwordTooShort": "የይለፍ ቃል ቢሞላ 8 ፊደላት አለበት",
   "passwordsDoNotMatch": "የይለፍ ቃሎቹ አይመሳሰሉም።",
   "exportData": "ቅጂ አውጣ",
-
   "stepCustomer": "ደንበኛ",
   "stepGarments": "አለባበስ",
   "stepMeasurements": "መጠኖች",
@@ -130,7 +129,7 @@
   "goHome": "ወደ መነሻ ተመለስ",
   "orderSuccessTitle": "ትእዛዝ በተሳካ ሁኔታ ተመዝግቧል!",
   "recentOrders": "የቅርብ ትእዛዞች",
-    "tabReports": "ሪፖርቶች",
+  "tabReports": "ሪፖርቶች",
   "tabMore": "ተጨማሪ",
   "statInProgress": "በሥራ ላይ",
   "viewCustomer": "ደንበኛውን ተመልከት",
@@ -147,7 +146,9 @@
   "welcome": "እንኳን ደህና መጡ, {name}",
   "@welcome": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "fieldGender": "ጾታ",
@@ -213,5 +214,64 @@
   "noStaff": "መጀመሪያ በቅንብሮች ውስጥ ሠራተኛ ያክሉ",
   "savedPath": "ተቀምጧል፡\n{path}",
   "exportDone": "ቅጂ ተቀምጧል፡\n{path}",
-  "exportFailed": "ቅጂ ማውጣት አልተሳካም"
+  "exportFailed": "ቅጂ ማውጣት አልተሳካም",
+  "createAccount": "መለያ መፍጠር",
+  "signUp": "ተመዝገብ",
+  "noAccountSignUp": "እስካሁን መለያ የለዎትም? ይመዝገቡ",
+  "haveAccountSignIn": "መለያ አለዎት? ይግቡ",
+  "trialNote": "እያንዳንዱ አዲስ መለያ በ14 ቀን ነጻ ሙከራ ይጀምራል።",
+  "addressRequired": "እባክዎ አድራሻዎን ያስገቡ",
+  "weakPassword": "የይለፍ ቃል ቢሞላ 8 ፊደላት አለበት",
+  "phoneInUse": "በዚህ ስልክ ቁጥር መለያ አስቀድሞ አለ",
+  "tooManyAttempts": "በጣም ብዙ ሙከራዎች። እባክዎ ተጠብቀው እንደገና ይሞክሩ።",
+  "noInternet": "የበይነመረብ ግንኙነት የለም። ኔትዎርክዎን ያረጋግጡ እና እንደገና ይሞክሩ።",
+  "genericError": "ችግር ተፈጥሯል። እባክዎ እንደገና ይሞክሩ።",
+  "blockedMsg": "ይህ መለያ ታግዷል። አስተዳዳሪውን ያግኙ።",
+  "deviceInUseMsg": "ይህ ስልክ ከሌላ መለያ ጋር ተመዝግቧል። አስተዳዳሪውን ያግኙ።",
+  "devicePendingMsg": "ይህ መለያ በሌላ ስልክ ላይ ተቆልፏል። ለውጡን አስተዳዳሪው እንዲያጸድቅ ይጠይቁ።",
+  "biometricLogin": "የአሻራ / የመንገጃ አጠቃቀም",
+  "enableBiometricTitle": "ባዮሜትሪክ ግባታ ማስነሳት",
+  "enableBiometricBody": "መተግበሪያውን በይለፍ ቃልዎ ፈንታ በአሻራዎ ወይም በመንገጃዎ ለመክፈት ይፈልጋሉ? መረጃዎ በዚህ ስልክ ብቻ ይቀመጣል።",
+  "notNow": "አሁን አይደለም",
+  "enable": "አስነሳ",
+  "biometricEnabled": "ባዮሜትሪክ ግባታ ተነስቷል",
+  "biometricFailed": "ባዮሜትሪክ ግባታ አልተሳካም። ስልክዎንና የይለፍ ቃልዎን ይጠቀሙ።",
+  "lockedTitle": "መዳረሻ ተቆልፏል",
+  "trialExpiredTitle": "ነጻ ሙከራው አልቋል",
+  "trialExpiredBody": "የ14 ቀን ነጻ ሙከራዎ አልቋል። መተግበሪያውን ለመቀጠል አስተዳዳሪውን ያግኙ።",
+  "blockedTitle": "መለያ ታግዷል",
+  "revokedBody": "የመዳረሻ ፈቃድዎ በአስተዳዳሪ ተስርዟል። እባክዎ አስተዳዳሪውን ያግኙ።",
+  "devicePendingTitle": "የስልክ ለውጥ በመጠባበቅ ላይ",
+  "devicePendingBody": "ከአዲስ ስልክ ግብተዋል። ለመቀጠል አስተዳዳሪው ይህን ስልክ ማጽደቅ አለበት።",
+  "deviceInUseTitle": "ስልክ አስቀድሞ ተመዝግቧል",
+  "contactAdmin": "እባክዎ አስተዳዳሪውን ያግኙ።",
+  "refreshAccess": "እንደገና ይፈትሹ",
+  "signOut": "ውጣ",
+  "signOutConfirm": "ከዚህ መለያ ውጣ? ባዮሜትሪክ ግባታ ከዚህ ስልክ ይሻሻላል።",
+  "offlineBanner": "ከመስመር ውጪ — የመጨረሻውን የተረጋገጠ ፈቃድ በመጠቀም ላይ",
+  "accountSection": "መለያ",
+  "editProfile": "መገለጫ ማስተካከል",
+  "saved": "ተቀምጧል",
+  "trialStatus": "ነጻ ሙከራ — {days} ቀን ቀርቷል",
+  "@trialStatus": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "planStatus": "ደንበኝነት ንቁ — {days} ቀን ቀርቷል",
+  "@planStatus": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "planUnlimited": "ደንበኝነት ንቁ ነው",
+  "approvedUnlimited": "ፈቃድ በአስተዳዳሪ ጸድቋል",
+  "contactAdminRenew": "ለማደስ አስተዳዳሪውን ያግኙ።",
+  "biometricDesc": "መተግበሪያውን በአሻራ / መንገጃ ይክፈቱ",
+  "biometricConfirmTitle": "የይለፍ ቃልዎን ያረጋግጡ",
+  "dataStoredLocallyDesc": "የሱቅ መዛሙርና በዚህ ስልክ ይቀመጣሉ። የመለያ ሁኔታዎ ብቻ በበይነመረብ ይሰራል።"
 }
