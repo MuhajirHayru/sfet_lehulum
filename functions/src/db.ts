@@ -3,7 +3,14 @@ import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
-initializeApp();
+// Under the emulator suite no credentials are available (and none are
+// needed); in production the default resolution picks up the metadata
+// server or GOOGLE_APPLICATION_CREDENTIALS.
+if (process.env.FIRESTORE_EMULATOR_HOST) {
+  initializeApp({ projectId: process.env.GCLOUD_PROJECT ?? "demo-sfet-lehulum" });
+} else {
+  initializeApp();
+}
 
 export const db = getFirestore();
 export const auth = getAuth();
