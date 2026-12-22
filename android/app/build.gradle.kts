@@ -38,7 +38,7 @@ android {
         applicationId = "com.muhajir.sfet_lehulum"
         // Firebase Auth and the Keystore-backed secure storage plugins need
         // API 23+.
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
