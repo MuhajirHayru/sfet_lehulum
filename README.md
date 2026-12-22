@@ -1,145 +1,166 @@
-# Tailor Shop — Offline Manager (Flutter)
+# sfet_lehulum
 
-A simple, fully **offline** mobile app for small tailor shops: customer profiles with body
-measurements, orders with status tracking, and deposit / balance payments.
-**No server, no internet needed** — everything is stored in a SQLite database on the phone.
-UI in **English and Amharic (አማርኛ)**.
+Subscription-based (SaaS) **tailor shop management** app: customers, measurements,
+orders, staff, reports and Ethiopian-calendar support — with a Firebase-backed
+account system (phone + password login, device binding, 14-day free trial,
+admin-managed plans) and a web admin dashboard.
 
-## Features
+UI: **English + Amharic (አማርኛ)**.
 
-| Area | What it does |
-|---|---|
-| Customers | Name, phone, notes; search by name or phone |
-| Measurements | 12 fields (neck, chest, waist, hip, shoulder, sleeve, bicep, wrist, thigh, knee, trouser length, bottom width) + date + notes; keep a history per customer |
-| Orders | Pick customer, choose style, fabric, total price, deposit, delivery date |
-| Order status | Pending → Fitting → Sewing → Finished → Collected (one tap to advance) |
-| Payments | Every payment listed per order; shows paid vs. balance; order is marked **Fully paid** automatically when balance reaches 0 |
-| Dashboard | Open orders count, total balance owed, deliveries due this week, overdue warning |
-| Backup | One-tap export of all data to a JSON file in the app documents folder |
-| Language | English / Amharic switch in Settings, remembered on the phone |
-| App lock | Optional username & password asked on every app start; enable/disable and change them in Settings. The password is stored only as a salted SHA-256 hash on the phone. |
+---
+
+## How it works
+
+| Layer | Where | What it does |
+|---|---|---|
+| Mobile app | `lib/` (Flutter) | Shop management, offline-first. Login/sign-up, device binding, biometric unlock, trial/subscription status |
+| Cloud Functions | `functions/` (TypeScript, Node 22) | `registerAccount` (device lock + trial), `getAccessGrant` (single enforcement point, returns an Ed25519-signed grant), `updateMyProfile`, and the admin API (23 callables) |
+| Firestore | `firestore.rules` | Users read only their own profile and can only edit name/address; devices, payments, audit log are function-only; admins manage via custom claim |
+| Admin dashboard | `dashboard/src` (Firebase Hosting) | Overview + charts, user management (block, password reset, delete, device approve, access approve/revoke, trial extend, plan assign, payment status), plan CRUD, audit log |
+| Signing | `functions/.env` + `lib/core/grant_key.dart` | Ed25519 keypair: private half signs access grants (never committed), public half compiled into the app to verify offline grants |
+
+**Nothing security-relevant is decided on the device.** Trial, expiry,
+blocking, device lock and access grants are computed server-side from server
+timestamps; the offline fallback verifies a signed, short-lived grant.
 
 ## Requirements
 
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) (3.10 or newer — Dart 3)
-- Android SDK (for Android) and/or Xcode (for iOS)
+- Flutter SDK 3.12+ (Dart 3.12+), Node.js **22**, Firebase CLI (`npm i -g firebase-tools`)
+- A Firebase project on the **Blaze** plan (Cloud Functions v2 require it)
+- Java (e.g. Android Studio's bundled JBR) for the Firestore emulator and Android builds
 
-## First run (important!)
-
-The `android/` and `ios/` platform folders are generated locally — run this **once** inside
-`tailor-shop/`:
+## 1. Firebase setup
 
 ```bash
-flutter create . --project-name tailor_shop --org com.example --platforms android,ios
-flutter pub get
-flutter run
+firebase login
+firebase use --add            # pick your project, alias it "default"
 ```
 
-`flutter create` only fills in the missing platform folders; your `lib/`, `test/`, `pubspec.yaml`
-stay untouched. Change `--org` to your own reverse-domain (e.g. `--org et.myshop`) for a custom
-app id.
+Register the Android/iOS apps in the Firebase console (Android package:
+`com.muhajir.sfet_lehulum`, iOS bundle: `com.muhajir.sfet-lehulum`), then
+generate the Flutter config:
+
+```bash
+dart pub global activate flutterfire_cli
+flutterfire configure --project=<your-project-id>
+# rewrites lib/firebase_options.dart with the real values
+```
+
+**Production switch:** in `lib/firebase_options.dart` set
+`useFirebaseEmulators = false` (or build with
+`--dart-define=USE_FIREBASE_EMULATORS=false`).
+
+Enable **Email/Password** sign-in (Authentication → Sign-in method) — the app
+maps phone numbers to `<digits>@phone.sfetlehulum.app` auth identities.
+
+### App Check
+
+Console → App Check → register the Android app (Play Integrity) and iOS app
+(App Attest). Web App Check is not enforced for admin callables; mobile
+callables (`registerAccount`, `getAccessGrant`, `updateMyProfile`) have
+`enforceAppCheck: true`.
+
+### Grant signing keys
+
+```bash
+cd functions
+npm install
+npm run grant-key:generate   # writes functions/.env (secret) + lib/core/grant_key.dart (public)
+```
+
+Deploy the functions **after** generating keys so they can sign grants.
+
+## 2. Deploy
+
+```bash
+firebase deploy --only firestore:rules,firestore:indexes
+firebase deploy --only functions
+firebase deploy --only hosting
+```
+
+## 3. Create the first admin
+
+```bash
+cd functions
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json \
+  node scripts/setup-admin.mjs admin@example.com --password 'a-strong-password'
+```
+
+This sets the `admin` custom claim (the only way to get dashboard access) and
+records it in the audit log. **Keep the password out of the repository.**
+
+## 4. Run the mobile app
+
+```bash
+flutter pub get
+flutter run                     # debug
+flutter build apk --release     # installable APK
+flutter build appbundle --release
+```
+
+Release signing: run `./tool/make-release-keystore.sh` once; it creates
+`android/key.properties` + `android/app/sfet-release.jks` (both git-ignored).
+Without it, release builds fall back to the debug key with a warning.
+
+## 5. Local development with emulators
+
+```bash
+cd functions && npm run serve   # auth + firestore + functions + hosting
+# in another shell, seed demo data:
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+  node scripts/seed-emulator.mjs
+```
+
+- Dashboard: http://127.0.0.1:5000 (admin: `admin@demo.local` / `demo-admin-pass`)
+- Emulator UI: http://127.0.0.1:4000
+- The Flutter app connects to the emulators automatically in debug builds
 
 ## Tests
 
 ```bash
-flutter test          # model tests + a localization smoke test
-flutter analyze       # static checks
+cd functions
+npm test                 # 37 unit tests (access policy, validation, grants, guards)
+npm run test:integration # 46 emulator tests (functions + security rules)
+cd ..
+flutter test             # 40 tests (phone parity, grant verification, widgets)
+flutter analyze
 ```
 
-## Release builds
+The phone-normalization rules are mirrored between
+`functions/src/validation.ts` and `lib/core/phone.dart` and both are tested —
+keep them in sync.
 
-```bash
-flutter build apk --release          # Android APK (install on any phone)
-flutter build appbundle --release    # Android Play Store bundle
-flutter build ios --release          # iOS (needs macOS + Xcode)
-```
+## Subscription model
 
-## Device compatibility
+- Every new account gets a **14-day trial** (server timestamps only)
+- After the trial the app is locked with a "contact admin" screen
+- The admin creates plans (name, duration, amount, active) in the dashboard,
+  assigns one to a user, and marks payment **paid / pending / unpaid** — no
+  in-app payments
+- Admins can also approve access directly (unlimited or for N days), extend
+  trials, block/unblock accounts, reset passwords, and approve device changes
 
-- **Android 5.0+** (API 21 — the default Flutter minimum) and **iOS 12+**.
-- No special permissions requested: no internet, no contacts, no storage.
-- Works on phones and tablets, portrait orientation.
-- Old Android versions: if you target very old devices you can lower `minSdk` in
-  `android/app/build.gradle`; the app itself uses only classic APIs (SQLite via sqflite,
-  SharedPreferences, path_provider).
+## Data stored on the phone
 
-## Where is my data?
+Shop records (customers, measurements, orders, payments) stay in a local
+SQLite file in the public `SFET_LEHULUM` folder (Android) and survive
+uninstalls. Only account status uses the network.
 
-| What | Where |
-|---|---|
-| Database | App-private SQLite file `tailor_shop.db` (via sqflite) |
-| Backup file | `<app documents>/tailor_backup_YYYY-MM-DD.json` |
-| Lock credentials | SharedPreferences: username + salt + password hash (the password itself is never saved) |
+## Repository hygiene
 
-The database is private to the app and survives reboots and app updates.
-**Back up regularly** from Settings → Export backup (e.g. copy the JSON to Google Drive or a
-cable transfer). A backup can be restored by any developer by loading the JSON rows back into
-the same tables — the format is simply the raw table dumps.
+Never commit: `android/key.properties`, `*.jks`, `functions/.env`,
+service-account JSONs, `google-services.json` / `GoogleService-Info.plist`,
+or real `firebase_options.dart` values for a restricted key. `.gitignore`
+covers all of these.
 
-**About the app lock:** there is no "forgot password" recovery (the app is offline by design).
-If the password is forgotten, the only way back in is reinstalling the app — which also deletes
-the data — so keep the password safe and export backups regularly. Toggling the lock off in
-Settings is always possible from inside the app while it is still unlocked.
-
-## Project structure
+## Project layout
 
 ```
-tailor-shop/
-├── pubspec.yaml                 # dependencies + l10n generation
-├── l10n.yaml                    # localization generator config
-├── lib/
-│   ├── main.dart                # app bootstrap (providers + db load)
-│   ├── app.dart                 # MaterialApp, theme, locale
-│   ├── models.dart              # Customer, Measurement, ShopOrder, Payment
-│   ├── data/
-│   │   └── local_db.dart        # SQLite schema + queries (offline storage)
-│   ├── state/
-│   │   ├── shop_provider.dart   # in-memory data + save/delete/backup logic
-│   │   └── settings_provider.dart # language preference
-│   ├── util/
-│   │   └── format.dart          # money / date / number formatting helpers
-│   ├── widgets/
-│   │   ├── status_chip.dart     # colored order-status pill (+ translations)
-│   │   └── measurement_labels.dart # measurement key → localized label
-│   ├── l10n/
-│   │   ├── app_en.arb           # English strings
-│   │   └── app_am.arb           # Amharic strings
-│   └── screens/
-│       ├── root_shell.dart      # bottom navigation (4 tabs)
-│       ├── home_screen.dart     # dashboard
-│       ├── customers_screen.dart
-│       ├── customer_edit.dart   # add/edit customer (bottom sheet)
-│       ├── customer_detail.dart # profile + measurements + orders
-│       ├── customer_picker.dart # searchable picker used by order form
-│       ├── measurement_edit.dart# full measurement form (12 fields)
-│       ├── orders_screen.dart   # list + status filter chips
-│       ├── order_edit.dart      # new/edit order + deposit
-│       ├── order_detail.dart    # status advance, payment summary, payments
-│       ├── payment_edit.dart    # add/edit payment (bottom sheet)
-│       └── settings_screen.dart # language, backup, offline info, developers
-└── test/
-    ├── models_test.dart         # model + formatting unit tests
-    └── widget_test.dart         # localization smoke test
+lib/            Flutter app (screens, services/account_provider.dart, core/)
+functions/      Cloud Functions (src/, test/, scripts/)
+dashboard/src/  Admin dashboard (no build step)
+firestore.rules Firestore security rules
+firestore.indexes.json
+firebase.json   Hosting + Functions + emulator config
+tool/           Icon generator, keystore helper
 ```
-
-## Data model (SQLite tables)
-
-- **customers** — id, name, phone, notes, created_at
-- **measurements** — id, customer_id → customers, date_taken, 12 numeric columns, notes
-- **orders** — id, customer_id → customers, style, fabric, total_price, delivery_date, status, notes
-- **payments** — id, order_id → orders, amount, paid_at, note
-
-A deposit is simply the first payment row of an order. "Fully paid" is derived:
-`total_price − sum(payments) ≤ 0`.
-
-## Design decisions
-
-- **Offline-first, permanently**: there is no network code at all. The phone's SQLite is the
-  single source of truth, so the app never shows sync errors or needs an account.
-- **Simple state management**: one `ShopProvider` (ChangeNotifier) holds all records in memory
-  and reloads after each write — instant at small-shop scale (hundreds of records) and easy to
-  reason about and test.
-- **UUID primary keys** generated on-device, so a future cloud-sync feature can be added later
-  without id collisions.
-- **Easy to extend**: adding a new measurement field = one line in the model + schema +
-  `measurement_labels.dart` + the two ARB files.
