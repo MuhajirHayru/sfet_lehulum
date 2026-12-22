@@ -19,12 +19,15 @@ import {
   httpsCallable,
   connectFunctionsEmulator,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-functions.js';
-import Chart from 'https://cdn.jsdelivr.net/npm/chart.js@4.6.3/+esm';
+import { Chart } from 'https://cdn.jsdelivr.net/npm/chart.js@4.6.3/+esm';
 
 const app = initializeApp(window.FIREBASE_CONFIG);
 const auth = getAuth(app);
 const functions = getFunctions(app, 'africa-south1');
-if (window.USE_EMULATORS) {
+// Talk to the local emulator suite only when the page itself is served
+// locally (Hosting emulator / localhost); production never matches.
+const isLocalHost = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
+if (window.USE_EMULATORS || (isLocalHost && window.location.port === '5000')) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
@@ -73,6 +76,8 @@ async function call(name, input, { silent = false } = {}) {
   } catch (error) {
     const detail = error?.details?.code ?? error?.code ?? 'unknown';
     const message = error?.message ?? 'Request failed';
+    console.error('[call]', name, error);
+    window.__lastCallError = { name, code: error?.code, msg: message, details: error?.details, stack: String(error?.stack ?? '').slice(0, 300) };
     if (!silent) toast(`${message}`, true);
     const wrapped = new Error(message);
     wrapped.detailCode = String(detail);

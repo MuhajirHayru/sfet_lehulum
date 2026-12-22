@@ -1,17 +1,20 @@
 // Per-environment Firebase web configuration.
 //
-// REPLACE these placeholders with your Firebase project's web app config
-// (Firebase console → Project settings → Your apps → Web app → SDK setup).
-// These values are public identifiers, not secrets; access is controlled by
-// Firebase Auth + the `admin` custom claim, not by hiding this file.
+// DEFAULT: the local emulator suite (project id "demo-sfet-lehulum").
+//
+// FOR PRODUCTION, replace the values below with your Firebase project's
+// web app config (Firebase console → Project settings → Your apps → Web
+// app → SDK setup) and set USE_EMULATORS to false. These values are
+// public identifiers, not secrets; access is controlled by Firebase Auth
+// + the `admin` custom claim, not by hiding this file.
 window.FIREBASE_CONFIG = {
-  apiKey: 'REPLACE_WITH_YOUR_API_KEY',
-  authDomain: 'REPLACE_WITH_YOUR_PROJECT.firebaseapp.com',
-  projectId: 'REPLACE_WITH_YOUR_PROJECT_ID',
-  storageBucket: 'REPLACE_WITH_YOUR_PROJECT.appspot.com',
-  messagingSenderId: 'REPLACE_WITH_YOUR_SENDER_ID',
-  appId: 'REPLACE_WITH_YOUR_APP_ID',
+  apiKey: 'demo-api-key',
+  authDomain: 'demo-sfet-lehulum.firebaseapp.com',
+  projectId: 'demo-sfet-lehulum',
+  storageBucket: 'demo-sfet-lehulum.appspot.com',
+  messagingSenderId: '000000000000',
+  appId: '1:000000000000:web:demo0000000000000000',
 };
 
-// Set to true to run the dashboard against the local emulator suite.
-window.USE_EMULATORS = false;
+// Set to true only when running against the local emulator suite.
+window.USE_EMULATORS = true;
