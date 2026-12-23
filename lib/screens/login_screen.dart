@@ -47,10 +47,11 @@ class _LoginScreenState extends State<LoginScreen> {
         );
       } else {
         await account.signIn(phoneRaw: _phone.text, password: _password.text);
-        // Offer biometric unlock after the first successful login.
-        if (mounted && account.phase == AccountPhase.allowed) {
-          _maybeOfferBiometric();
-        }
+      }
+      // Offer biometric unlock after the first successful login, including
+      // immediately after account registration.
+      if (mounted && account.phase == AccountPhase.allowed) {
+        _maybeOfferBiometric();
       }
     } on AccountException catch (e) {
       if (mounted) showSnack(context, _messageFor(l10n, e.code, e.message));
@@ -75,14 +76,9 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           FilledButton(
             onPressed: () async {
-              final phone = _phone.text;
-              final password = _password.text;
               Navigator.pop(dialogContext);
               try {
-                await account.enableBiometric(
-                      phoneRaw: phone,
-                      password: password,
-                    );
+                await account.enableBiometric();
                 if (mounted) showSnack(context, l10n.biometricEnabled);
               } on AccountException {
                 if (mounted) showSnack(context, l10n.biometricFailed);

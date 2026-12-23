@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:sfet_lehulum/l10n/app_localizations.dart';
 
 import '../core/phone.dart';
+import '../screens/change_password_screen.dart';
+import '../screens/subscription_screen.dart';
 import '../services/account_provider.dart';
 import '../state/settings_provider.dart';
 import '../state/shop_provider.dart';
 import '../util/brand_colors.dart';
 import 'common.dart';
+import 'diagnostic_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -181,6 +186,35 @@ class SettingsScreen extends StatelessWidget {
                   title: Text(_statusLine(l10n, account)),
                   subtitle: Text(l10n.contactAdminRenew),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.card_membership),
+                  title: Text(l10n.subscriptionTitle),
+                  subtitle: Text(l10n.subscriptionSubtitle),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const SubscriptionScreen(),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.support_agent),
+                  title: Text(l10n.contactSupport),
+                  onTap: () => launchUrl(
+                    Uri.parse('https://t.me/ASISS_HCI_Assignment'),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.lock_reset),
+                  title: Text(l10n.changePassword),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ChangePasswordScreen(),
+                    ),
+                  ),
+                ),
                 if (account.biometricAvailable)
                   SwitchListTile(
                     secondary: const Icon(Icons.fingerprint),
@@ -190,15 +224,9 @@ class SettingsScreen extends StatelessWidget {
                     onChanged: (value) async {
                       try {
                         if (value) {
-                          final phone = account.phone ?? '';
-                          // Password is not stored in plain text; ask the
-                          // user to confirm it once to enable biometrics.
-                          final password = await _askPassword(context);
-                          if (password == null || !context.mounted) return;
                           await context
                               .read<AccountProvider>()
-                              .enableBiometric(
-                                  phoneRaw: phone, password: password);
+                              .enableBiometric();
                           if (context.mounted) {
                             showSnack(context, l10n.biometricEnabled);
                           }
@@ -319,6 +347,23 @@ class SettingsScreen extends StatelessWidget {
               subtitle: Text(l10n.dataStoredLocallyDesc),
             ),
           ),
+          if (kDebugMode) ...[
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.developer_mode),
+                title: const Text('Development Diagnostics'),
+                subtitle: const Text('Connection, database, device and sync status'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const DiagnosticScreen(),
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           FilledButton.tonalIcon(
             onPressed: () async {
@@ -368,30 +413,4 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Future<String?> _askPassword(BuildContext context) async {
-    final l10n = AppLocalizations.of(context)!;
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.biometricConfirmTitle),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          decoration: InputDecoration(labelText: l10n.fieldPassword),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: Text(l10n.save),
-          ),
-        ],
-      ),
-    );
-    return (result == null || result.isEmpty) ? null : result;
-  }
 }

@@ -5,6 +5,8 @@
  */
 import { onCall } from "firebase-functions/https";
 import { getAuth } from "firebase-admin/auth";
+import { Timestamp } from "firebase-admin/firestore";
+import { createHash, randomBytes } from "node:crypto";
 import { db, deviceDoc, planDoc, userDoc, USERS, PAYMENTS } from "./db";
 import { Errors } from "./errors";
 import { actorOf, clientIp, requireAdmin, type Actor } from "./auth";
@@ -27,8 +29,9 @@ import {
   extendedTrialEnd,
   subscriptionWindow,
 } from "./accessPolicy";
-import type {
-  AuditAction,
+import {
+  toMs,
+  type AuditAction,
   PaymentRecord,
   PaymentStatus,
   Plan,
@@ -160,7 +163,7 @@ function summarize(user: UserRecord): AdminUserSummary {
     role: user.role,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt ?? null,
-    trialEndAt: user.trialEndAt,
+    trialEndAt: toMs(user.trialEndAt) ?? 0,
     subscription: user.subscription ?? null,
     accessApproved: user.access?.approved === true && user.access?.revoked !== true,
     accessRevoked: user.access?.revoked === true,
@@ -193,6 +196,7 @@ export interface GetUserResult {
     authEmail: string;
     trialStartAt: number;
     access: UserRecord["access"];
+    mustChangePassword: boolean;
     blockReason: string | null;
     blockedAt: number | null;
     blockedBy: string | null;
@@ -219,8 +223,9 @@ export const getUser = onCall<GetUserInput>({ region: REGION }, async (request) 
     user: {
       ...summary,
       authEmail: user.authEmail,
-      trialStartAt: user.trialStartAt,
+      trialStartAt: toMs(user.trialStartAt) ?? 0,
       access: user.access ?? emptyAccess(),
+      mustChangePassword: user.mustChangePassword === true,
       blockReason: user.blockReason ?? null,
       blockedAt: user.blockedAt ?? null,
       blockedBy: user.blockedBy ?? null,
@@ -272,18 +277,46 @@ export const unblockUser = onCall<{ uid: string }>({ region: REGION }, async (re
 
 export interface ResetPasswordInput {
   uid: string;
-  newPassword: string;
+  /**
+   * Optional. When omitted the account is set to the temporary default
+   * password and the user is forced to choose a new one at next login.
+   */
+  newPassword?: string;
 }
 
-/** Admin password reset through the Admin SDK. The new password is never stored or logged. */
+/** Temporary password assigned by an admin reset (spec-mandated default). */
+export const TEMP_PASSWORD = "Test1234";
+
+/**
+ * Admin password reset through the Admin SDK. The new password is never
+ * stored or logged. Also: revokes every existing refresh token, marks the
+ * account mustChangePassword, and rotates away the device credential so
+ * biometric logins stop working until the user signs in with the new
+ * password and re-enrolls.
+ */
 export const resetUserPassword = onCall<ResetPasswordInput>({ region: REGION }, async (request) => {
   const actor = actorOf(requireAdmin(request));
   const uid = requireUid(request.data?.uid);
-  const newPassword = requirePassword(request.data?.newPassword);
+  const raw = request.data?.newPassword;
+  const newPassword =
+    raw === undefined || raw === null || raw === ""
+      ? TEMP_PASSWORD
+      : requirePassword(raw);
   const user = await requireUserDoc(uid);
+  const now = Date.now();
   await getAuth().updateUser(uid, { password: newPassword });
-  await auditAction(actor, "password_reset", uid, user.fullName, {}, request);
-  return { ok: true };
+  await getAuth().revokeRefreshTokens(uid);
+  const deviceId = user.device?.id ?? null;
+  const batch = db.batch();
+  batch.update(userDoc(uid), { mustChangePassword: true, updatedAt: now });
+  if (deviceId) {
+    // Invalidate the biometric device credential: overwrite the stored
+    // hash with a random value so the old secret can never match again.
+    batch.update(deviceDoc(deviceId), { secretHash: createHash("sha256").update(randomBytes(32)).digest("hex") });
+  }
+  await batch.commit();
+  await auditAction(actor, "password_reset", uid, user.fullName, { forcedChange: true, deviceId }, request);
+  return { ok: true, temporaryPassword: newPassword === TEMP_PASSWORD ? TEMP_PASSWORD : null };
 });
 
 export interface UpdateUserInput {
@@ -486,8 +519,8 @@ export const extendTrial = onCall<ExtendTrialInput>({ region: REGION }, async (r
   const days = requireInt(request.data?.days, "days", 1, 3650);
   const user = await requireUserDoc(uid);
   const now = Date.now();
-  const newEnd = extendedTrialEnd(user.trialEndAt ?? null, now, days);
-  await userDoc(uid).update({ trialEndAt: newEnd, updatedAt: now });
+  const newEnd = extendedTrialEnd(toMs(user.trialEndAt), now, days);
+  await userDoc(uid).update({ trialEndAt: Timestamp.fromMillis(newEnd), updatedAt: now });
   await auditAction(actor, "trial_extended", uid, user.fullName, { days, newEnd }, request);
   return { ok: true, trialEndAt: newEnd };
 });
@@ -723,7 +756,7 @@ export const getOverview = onCall<Record<string, never>>({ region: REGION, timeo
       now < u.subscription.endAt;
     if (approved || subPaid) {
       active++;
-    } else if (now < u.trialEndAt) {
+    } else if (now < (toMs(u.trialEndAt) ?? 0)) {
       trial++;
     } else {
       expired++;

@@ -11,6 +11,7 @@ import '../util/app_brand.dart';
 import '../util/ethiopian_calendar.dart' show todayInAddis;
 import '../data/app_storage.dart';
 import '../data/local_db.dart';
+import '../services/sync_service.dart';
 
 /// Holds all shop data in memory, backed by the local SQLite database.
 /// Every save/delete re-reads the lists; at small-shop scale (hundreds of
@@ -30,6 +31,10 @@ class ShopProvider extends ChangeNotifier {
   List<OrderDesignImage> designImages = [];
   String? activeStaffId;
   bool loaded = false;
+
+  /// Optional cloud-sync hook: every [loadAll] (i.e. every mutation)
+  /// schedules a debounced push of pending queue entries.
+  SyncService? syncService;
 
   Future<void> loadAll() async {
     try {
@@ -93,6 +98,7 @@ class ShopProvider extends ChangeNotifier {
 
     loaded = true;
     notifyListeners();
+    syncService?.notifyLocalChange();
   }
 
   void markLoaded() {

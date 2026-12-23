@@ -34,9 +34,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Account'), findsOneWidget);
-    expect(find.text('Language'), findsOneWidget);
-    expect(find.text('አማርኛ'), findsOneWidget);
     expect(find.text('Test User'), findsOneWidget);
     expect(find.text('+251 91 123 4567'), findsOneWidget);
+
+    // The list is long; scroll the language options into view.
+    await tester.scrollUntilVisible(
+      find.text('አማርኛ'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Language'), findsOneWidget);
+    expect(find.text('አማርኛ'), findsOneWidget);
   });
 }

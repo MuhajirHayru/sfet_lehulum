@@ -2,10 +2,10 @@ import 'dart:io';
 
 import 'dart:async';
 
-import 'package:firebase_app_check/firebase_app_check.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -13,8 +13,9 @@ import 'package:provider/provider.dart';
 import 'app.dart';
 import 'data/app_storage.dart';
 import 'data/local_db.dart';
-import 'firebase_options.dart' as opts;
+import 'firebase_options.dart';
 import 'services/account_provider.dart';
+import 'services/sync_service.dart';
 import 'state/settings_provider.dart';
 import 'state/shop_provider.dart';
 import 'util/app_brand.dart';
@@ -37,6 +38,19 @@ Future<void> main() async {
   final settings = SettingsProvider();
   final shop = ShopProvider(LocalDb.instance);
   final account = AccountProvider();
+  final sync = SyncService(LocalDb.instance);
+  sync.uidProvider = () => account.phase == AccountPhase.allowed
+      ? account.firebaseUid
+      : null;
+  sync.onRemoteApplied = () => shop.loadAll();
+  shop.syncService = sync;
+  // Kick a sync whenever the account becomes usable (login, unlock,
+  // renewal) — push drains the queue, pull fetches remote changes.
+  account.addListener(() {
+    if (account.phase == AccountPhase.allowed) {
+      unawaited(sync.syncNow());
+    }
+  });
 
   // Render the branded splash IMMEDIATELY - never a black screen - then
   // run startup (Firebase, permissions, database, data load) in the
@@ -47,6 +61,7 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: shop),
         ChangeNotifierProvider.value(value: account),
+        ChangeNotifierProvider.value(value: sync),
       ],
       child: AppRoot(
         settings: settings,
@@ -60,21 +75,19 @@ Future<void> main() async {
 Future<void> _startup(SettingsProvider settings, ShopProvider shop, AccountProvider account) async {
   // Firebase first: everything account-related depends on it.
   try {
-    await Firebase.initializeApp(options: opts.firebaseOptions);
-    if (opts.useFirebaseEmulators && !kIsWeb) {
-      FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
-      FirebaseFunctions.instanceFor(
-        region: AccountProvider.functionsRegion,
-      ).useFunctionsEmulator('127.0.0.1', 5001);
-      await FirebaseAppCheck.instance.activate(
-        providerAndroid: const AndroidDebugProvider(),
-        providerApple: const AppleDebugProvider(),
-      );
-    } else {
-      await FirebaseAppCheck.instance.activate(
-        providerAndroid: const AndroidPlayIntegrityProvider(),
-        providerApple: const AppleDeviceCheckProvider(),
-      );
+    // USE_FIREBASE_EMULATORS=true is passed only by the local test flow;
+    // release builds talk to the real project.
+    const useEmulators = bool.fromEnvironment('USE_FIREBASE_EMULATORS');
+    const emulatorHost = String.fromEnvironment(
+      'FIREBASE_EMULATOR_HOST',
+      defaultValue: '127.0.0.1',
+    );
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    if (useEmulators && !kIsWeb) {
+      FirebaseAuth.instance.useAuthEmulator(emulatorHost, 9099);
+      FirebaseFirestore.instance.useFirestoreEmulator(emulatorHost, 8080);
+      FirebaseFunctions.instanceFor(region: 'africa-south1')
+          .useFunctionsEmulator(emulatorHost, 5001);
     }
   } catch (e) {
     _logCrash('firebase init: $e', '');

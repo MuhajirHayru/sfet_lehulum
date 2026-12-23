@@ -1,12 +1,31 @@
 rules_version = '2';
 
-// sfet_lehulum Firestore security rules.
+// sfet_lehulum Firestore security rules — Spark-plan edition.
 //
-// Design: clients own NOTHING except their own profile row, and only a
-// whitelist of harmless fields on it. Everything that controls access -
-// role, status, plan, expiry, trial, device binding - is written exclusively
-// by Cloud Functions through the Admin SDK (which bypasses these rules),
-// so there is no client path that can grant itself access.
+// No Cloud Functions: the mobile app and the admin dashboard talk to
+// Firestore directly. Everything security-relevant is still enforced HERE,
+// on Google's servers, so a modified client cannot bypass it:
+//
+//  - users/{uid}: clients may create ONLY their own well-formed registration
+//    (role "user", empty access, no subscription, ~14-day trial bounded by
+//    request.time). Afterwards, self-updates are whitelisted to profile
+//    fields, a pending-device request, or the one-time device bind. Trial,
+//    subscription, access, status, role and the bound device can never be
+//    touched by a client — only an admin (custom claim) can.
+//  - devices/{id}: created once by the registering user; afterwards only
+//    admins can change it. Creating over an existing doc is an update, so
+//    a taken device id is rejected automatically.
+//  - plans/payments/audit_log/users reads for management: admin claim only.
+//
+// KNOWN LIMITS (documented, accepted for the free tier):
+//  - The device-taken check is not transactional: two simultaneous
+//    registrations for the same device id can race. The users doc remains
+//    the authoritative binding.
+//  - audit_log entries written by clients carry actorUid == the writer, so
+//    a malicious user can only forge entries "as themselves".
+//  - Admin-only operations that need the Admin SDK (delete the Auth
+//    account, reset a password, grant the admin claim) run as local
+//    scripts with a service-account key — never from a client.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -16,11 +35,71 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return signedIn() && request.auth.token.admin == true;
+      // 'in' guard: reading a missing claim on the token map is an
+      // evaluation error in rules, not null — it would deny everything.
+      return signedIn()
+        && 'admin' in request.auth.token
+        && request.auth.token.admin == true;
     }
 
     function isSelf(uid) {
       return signedIn() && request.auth.uid == uid;
+    }
+
+    // ------------------------------------------------------------- helpers
+    function validName() {
+      return request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 80;
+    }
+
+    function validAddress() {
+      return request.resource.data.address is string
+        && request.resource.data.address.size() >= 3
+        && request.resource.data.address.size() <= 300;
+    }
+
+    function validPhone() {
+      return request.resource.data.phone is string
+        && request.resource.data.phone.matches('^[0-9]{8,15}$');
+    }
+
+    function emptyAccess() {
+      return request.resource.data.access.approved == false
+        && request.resource.data.access.revoked == false
+        && request.resource.data.access.approvedAt == null
+        && request.resource.data.access.approvedBy == null
+        && request.resource.data.access.approvedUntil == null
+        && request.resource.data.access.revokedAt == null
+        && request.resource.data.access.revokedBy == null
+        && request.resource.data.access.revokedReason == null;
+    }
+
+    function validDeviceMap(device) {
+      return device is map
+        && device.id is string && device.id.size() > 0 && device.id.size() <= 128
+        && device.model is string && device.model.size() <= 120
+        && device.platform is string && device.platform.size() <= 40
+        && device.osVersion is string && device.osVersion.size() <= 120
+        && device.appVersion is string && device.appVersion.size() <= 60
+        && device.registeredAt is int;
+    }
+
+    function validPendingDevice() {
+      return request.resource.data.pendingDevice == null
+        || (request.resource.data.pendingDevice is map
+          && request.resource.data.pendingDevice.id is string
+          && request.resource.data.pendingDevice.id.size() > 0
+          && request.resource.data.pendingDevice.id.size() <= 128
+          && request.resource.data.pendingDevice.model is string
+          && request.resource.data.pendingDevice.model.size() <= 120
+          && request.resource.data.pendingDevice.platform is string
+          && request.resource.data.pendingDevice.platform.size() <= 40
+          && request.resource.data.pendingDevice.osVersion is string
+          && request.resource.data.pendingDevice.osVersion.size() <= 120
+          && request.resource.data.pendingDevice.appVersion is string
+          && request.resource.data.pendingDevice.appVersion.size() <= 60
+          && request.resource.data.pendingDevice.requestedAt is int);
     }
 
     // --------------------------------------------------------------- users
@@ -28,27 +107,86 @@ service cloud.firestore {
       // A user may read their own profile; admins may read any profile.
       allow read: if isSelf(uid) || isAdmin();
 
-      // No client may create or delete a user row: sign-up goes through the
-      // registerAccount callable (which enforces the device lock and the
-      // trial start), deletion through the admin API.
-      allow create, delete: if false;
+      // Self-registration: exactly the shape registerAccount used to write,
+      // with the trial window pinned to the server clock so nobody can
+      // mint themselves a longer trial. createdAt/updatedAt stay numeric
+      // (cosmetic only); the entitlement fields are what matter.
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly([
+          'uid', 'role', 'status', 'fullName', 'phone', 'address',
+          'authEmail', 'createdAt', 'updatedAt', 'lastLoginAt',
+          'trialStartAt', 'trialEndAt', 'access', 'subscription',
+          'device', 'pendingDevice', 'blockedAt', 'blockedBy', 'blockReason'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'user'
+        && request.resource.data.status == 'active'
+        && validName()
+        && validPhone()
+        && validAddress()
+        && request.resource.data.authEmail is string
+        && request.resource.data.createdAt is int
+        && request.resource.data.updatedAt is int
+        && (request.resource.data.lastLoginAt == null
+          || request.resource.data.lastLoginAt is int)
+        // Trial is a Firestore timestamp so request.time can bound it:
+        // it may start at most ~1 day in the past/future and may end at
+        // most 15 days from now — never further.
+        && request.resource.data.trialStartAt is timestamp
+        && request.resource.data.trialEndAt is timestamp
+        && request.resource.data.trialEndAt >= request.time - duration.value(1, 'd')
+        && request.resource.data.trialEndAt <= request.time + duration.value(15, 'd')
+        && request.resource.data.trialStartAt <= request.time + duration.value(1, 'd')
+        && request.resource.data.trialStartAt <= request.resource.data.trialEndAt
+        && emptyAccess()
+        && request.resource.data.access.keys().hasOnly([
+          'approved', 'approvedAt', 'approvedBy', 'approvedUntil',
+          'revoked', 'revokedAt', 'revokedBy', 'revokedReason'
+        ])
+        && request.resource.data.subscription == null
+        && validDeviceMap(request.resource.data.device)
+        && request.resource.data.pendingDevice == null
+        && request.resource.data.blockedAt == null
+        && request.resource.data.blockedBy == null
+        && request.resource.data.blockReason == null;
 
-      // Self-service edits are restricted to display fields with strict
-      // validation. Sensitive fields (role, status, subscription, access,
-      // trial timestamps, device) are not in the whitelist, so any attempt
-      // to touch them fails - even if a modified app tried to write them.
-      allow update: if (isSelf(uid) && onlyProfileFields())
+      // Delete: admins only (the dashboard removes the profile; the Auth
+      // account itself is removed by the local admin script).
+      allow delete: if isAdmin();
+
+      // Self-service updates, three whitelisted shapes:
+      //  a) profile fields only (name/address/updatedAt)
+      //  b) a device-change request (pendingDevice + bookkeeping)
+      //  c) the ONE-TIME device bind, only while no device is bound yet
+      // Admins may change anything except the immutable identity keys.
+      allow update: if (isSelf(uid) && selfProfileUpdate())
+        || (isSelf(uid) && selfDeviceRequest())
+        || (isSelf(uid) && selfDeviceBind())
         || (isAdmin() && validAdminUpdate());
 
-      function onlyProfileFields() {
+      function selfProfileUpdate() {
         return request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['fullName', 'address', 'updatedAt'])
+            .hasOnly(['fullName', 'address', 'updatedAt'])
           && request.resource.data.fullName is string
           && request.resource.data.fullName.size() >= 2
           && request.resource.data.fullName.size() <= 80
           && request.resource.data.address is string
           && request.resource.data.address.size() >= 3
           && request.resource.data.address.size() <= 300;
+      }
+
+      function selfDeviceRequest() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['pendingDevice', 'lastLoginAt', 'updatedAt'])
+          && validPendingDevice();
+      }
+
+      function selfDeviceBind() {
+        return resource.data.device == null
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['device', 'pendingDevice', 'lastLoginAt', 'updatedAt'])
+          && validDeviceMap(request.resource.data.device)
+          && request.resource.data.pendingDevice == null;
       }
 
       function validAdminUpdate() {
@@ -60,13 +198,21 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------ devices
-    // The device registry (anti-abuse). Written only by Cloud Functions;
-    // admins may read to manage device changes.
+    // Anti-abuse registry. A user creates their device doc once at
+    // registration; afterwards only admins (device approve/reject/unbind
+    // from the dashboard) can touch it.
     match /devices/{deviceId} {
       allow read: if isAdmin();
-      // No client write path at all: binding happens in registerAccount /
-      // getAccessGrant, releases happen in the admin API.
-      allow write: if false;
+
+      allow create: if signedIn()
+        && deviceId == request.resource.data.id
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.releasedAt == null
+        && request.resource.data.releasedBy == null
+        && validDeviceMap(request.resource.data);
+
+      allow update, delete: if isAdmin();
     }
 
     // -------------------------------------------------------------- plans
@@ -77,17 +223,137 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------------- payments
-    // Payment history: admins only. Written by Cloud Functions.
+    // Payment history: admins only (the dashboard writes entries when a
+    // plan is assigned or its status changes).
     match /payments/{paymentId} {
       allow read, write: if isAdmin();
     }
 
+    // ------------------------------------------------------- payment_requests
+    // Customer-submitted proof of a direct bank/Telebirr transfer. The doc
+    // id is a hash of method+reference, so a duplicate transaction
+    // reference can never be created twice (a second write is an update,
+    // which only admins may perform). Users create with status 'pending'
+    // only — approval is an admin-only update that also writes the user's
+    // subscription in the same batch, so a screenshot alone never
+    // activates anything.
+    match /payment_requests/{requestId} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if signedIn()
+        && requestId.matches('^pr_[0-9a-f]{64}$')
+        && request.resource.data.keys().hasOnly([
+          'uid', 'userName', 'phone', 'planId', 'planName',
+          'amount', 'currency', 'method', 'reference', 'amountPaid',
+          'paidAt', 'note', 'receipt', 'status', 'createdAt',
+          'reviewedAt', 'reviewedBy', 'reviewNote', 'subscriptionEndAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.reviewedAt == null
+        && request.resource.data.reviewedBy == null
+        && request.resource.data.reviewNote == null
+        && request.resource.data.subscriptionEndAt == null
+        && request.resource.data.method is string
+        && request.resource.data.method in ['cbe', 'telebirr', 'abyssinia', 'apollo']
+        && request.resource.data.reference is string
+        && request.resource.data.reference.size() >= 2
+        && request.resource.data.reference.size() <= 64
+        && request.resource.data.reference.matches('^[A-Za-z0-9][A-Za-z0-9 ._/-]{1,63}$')
+        && request.resource.data.planId is string
+        && request.resource.data.planId.size() > 0
+        && request.resource.data.planId.size() <= 64
+        && request.resource.data.planName is string
+        && request.resource.data.planName.size() > 0
+        && request.resource.data.planName.size() <= 80
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 0
+        && request.resource.data.amount <= 10000000
+        && request.resource.data.amountPaid is number
+        && request.resource.data.amountPaid >= 0
+        && request.resource.data.amountPaid <= 10000000
+        && request.resource.data.currency == 'ETB'
+        && request.resource.data.userName is string
+        && request.resource.data.userName.size() <= 80
+        && (request.resource.data.phone == null
+          || (request.resource.data.phone is string
+            && request.resource.data.phone.size() <= 20))
+        && (request.resource.data.note == null
+          || (request.resource.data.note is string
+            && request.resource.data.note.size() <= 300))
+        // paidAt/createdAt are server-comparable timestamps: the payment
+        // date cannot be forged into the future or the deep past.
+        && request.resource.data.paidAt is timestamp
+        && request.resource.data.paidAt <= request.time + duration.value(1, 'd')
+        && request.resource.data.paidAt >= request.time - duration.value(400, 'd')
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt <= request.time + duration.value(1, 'd')
+        && request.resource.data.createdAt >= request.time - duration.value(1, 'd')
+        // Optional receipt image as base64, capped well under the 1 MiB
+        // document limit.
+        && (request.resource.data.receipt == null
+          || (request.resource.data.receipt is string
+            && request.resource.data.receipt.size() <= 800000));
+
+      // Admin review only: pending → approved/rejected, review fields.
+      // Everything else (uid, amounts, reference, receipt) is immutable.
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'reviewedAt', 'reviewedBy', 'reviewNote',
+                      'subscriptionEndAt'])
+        && (request.resource.data.status == 'approved'
+          || request.resource.data.status == 'rejected')
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt is int;
+
+      allow delete: if false;
+    }
+
+    // --------------------------------------------- synced shop data
+    // Local-first business records mirrored per account at
+    // users/{uid}/data/{table}/records/{recordId}. Only the owning user
+    // (or an admin, read-only) may touch them; the table name is
+    // whitelisted to the synced local tables and each doc carries
+    // {v:int, deleted:bool, data:map, updatedAt:timestamp}.
+    match /users/{uid}/data/{table}/records/{recordId} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow write: if isSelf(uid)
+        && table.matches('^(customers|measurements|orders|order_items|payments|staff|order_status_history)$')
+        && recordId.size() > 0
+        && recordId.size() <= 128
+        && request.resource.data.keys().hasOnly(
+             ['v', 'deleted', 'data', 'updatedAt'])
+        && request.resource.data.v is int
+        && request.resource.data.deleted is bool
+        && request.resource.data.data is map;
+    }
+
+    // -------------------------------------------------------------- config
+    // Singleton docs for app-wide settings. Signed-in users may read
+    // (the app needs the payment instructions); only admins may write.
+    match /config/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
     // ---------------------------------------------------------- audit_log
-    // Append-only: admins read it, nobody writes it directly (Cloud
-    // Functions use the Admin SDK, which bypasses rules).
+    // Append-only. Admins read everything. Clients may append entries
+    // only "as themselves" (actorUid must equal the caller) with a
+    // whitelisted action — enough for registration/device/profile events
+    // without letting anyone rewrite history.
     match /audit_log/{entryId} {
       allow read: if isAdmin();
-      allow write: if false;
+      allow create: if signedIn()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.action.size() >= 3
+        && request.resource.data.action.size() <= 60
+        && request.resource.data.at is int
+        && request.resource.data.target is string
+        && request.resource.data.target.size() <= 200;
+      allow update, delete: if false;
     }
 
     // Deny everything not explicitly matched above.

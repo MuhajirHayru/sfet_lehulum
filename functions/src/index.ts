@@ -9,6 +9,9 @@ export {
   registerAccount,
   getAccessGrant,
   updateMyProfile,
+  enrollDeviceSecret,
+  issueDeviceToken,
+  completePasswordChange,
 } from "./users";
 export {
   listUsers,

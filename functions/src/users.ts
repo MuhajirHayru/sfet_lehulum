@@ -6,22 +6,25 @@
 import { logger } from "firebase-functions";
 import { onCall } from "firebase-functions/https";
 import { getAuth } from "firebase-admin/auth";
+import { Timestamp } from "firebase-admin/firestore";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { db, deviceDoc, userDoc } from "./db";
 import { Errors } from "./errors";
 import { clientIp, requireUser } from "./auth";
 import { buildAuditEntry } from "./audit";
-import { GRANT_TTL_HOURS, LAST_LOGIN_WRITE_INTERVAL_MS, REGION, DAY_MS } from "./config";
-import { evaluateAccess, emptyAccess, trialWindow } from "./accessPolicy";
+import { GRANT_TTL_HOURS, LAST_LOGIN_WRITE_INTERVAL_MS, REGION, DAY_MS, TRIAL_DAYS } from "./config";
+import { evaluateAccess, emptyAccess } from "./accessPolicy";
 import { signGrant } from "./grant";
-import type {
-  AccessDecision,
-  AuditAction,
-  DenyReason,
-  DeviceInfo,
-  DeviceRecord,
-  GrantPayload,
-  RegisteredDevice,
-  UserRecord,
+import {
+  toMs,
+  type AccessDecision,
+  type AuditAction,
+  type DenyReason,
+  type DeviceInfo,
+  type DeviceRecord,
+  type GrantPayload,
+  type RegisteredDevice,
+  type UserRecord,
 } from "./types";
 import {
   ADDRESS_MAX,
@@ -90,7 +93,8 @@ export const registerAccount = onCall<RegisterInput>(
       }
 
       const now = Date.now();
-      const trial = trialWindow(now);
+      // Trial fields are Firestore Timestamps so the security rules can
+      // pin them to request.time when a client self-registers.
       const user: UserRecord = {
         uid,
         role: "user",
@@ -102,8 +106,8 @@ export const registerAccount = onCall<RegisterInput>(
         createdAt: now,
         updatedAt: now,
         lastLoginAt: now,
-        trialStartAt: trial.startAt,
-        trialEndAt: trial.endAt,
+        trialStartAt: Timestamp.fromMillis(now),
+        trialEndAt: Timestamp.fromMillis(now + TRIAL_DAYS * DAY_MS),
         access: emptyAccess(),
         subscription: null,
         device: { ...device, registeredAt: now },
@@ -266,7 +270,7 @@ export const getAccessGrant = onCall<GrantInput>(
       issuedAt: now,
       expiresAt,
       accessEndAt: decision.accessEndAt,
-      trialEndAt: user.trialEndAt ?? null,
+      trialEndAt: toMs(user.trialEndAt),
       subscriptionEndAt: user.subscription?.endAt ?? null,
       source: decision.source,
     };
@@ -289,6 +293,166 @@ export const getAccessGrant = onCall<GrantInput>(
 function deny(reason: DenyReason): AccessDecision {
   return { allowed: false, reason, accessEndAt: null, source: null };
 }
+
+// ---------------------------------------------------------------------------
+// device credentials (biometric login without storing passwords)
+// ---------------------------------------------------------------------------
+
+function hashSecret(secret: string): string {
+  return createHash("sha256").update(secret, "utf8").digest("hex");
+}
+
+export interface EnrollDeviceSecretInput {
+  device: DeviceInfo;
+}
+
+export interface EnrollDeviceSecretResult {
+  deviceId: string;
+  /** Plaintext credential — shown once, stored only in device secure storage. */
+  secret: string;
+}
+
+/**
+ * Issues (rotates) the credential secret for the caller's bound device.
+ * Requires an authenticated session AND that the request comes from the
+ * device currently bound to the account, so a stolen session on another
+ * device cannot mint a biometric credential for the real one. The secret
+ * itself never touches Firestore — only its SHA-256 hash is stored.
+ */
+export const enrollDeviceSecret = onCall<EnrollDeviceSecretInput>(
+  { region: REGION },
+  async (request) => {
+    const authData = requireUser(request);
+    const uid = authData.uid;
+    const device = parseDeviceInfo((request.data ?? ({} as EnrollDeviceSecretInput)).device);
+
+    const userSnap = await userDoc(uid).get();
+    if (!userSnap.exists) throw Errors.notRegistered();
+    const user = userSnap.data() as UserRecord;
+    if (user.device?.id !== device.id) {
+      throw Errors.deviceMismatch();
+    }
+    const deviceSnap = await deviceDoc(device.id).get();
+    const record = deviceSnap.data() as DeviceRecord | undefined;
+    if (!record || record.status !== "active" || record.uid !== uid) {
+      throw Errors.deviceMismatch();
+    }
+
+    const secret = randomBytes(32).toString("hex");
+    await deviceDoc(device.id).update({ secretHash: hashSecret(secret) });
+    await db.collection("audit_log").add(
+      auditDoc(
+        { uid, email: authData.token.email ?? null },
+        "device_secret_enrolled",
+        uid,
+        device.id,
+        { platform: device.platform },
+        clientIp(request),
+      ),
+    );
+    return { deviceId: device.id, secret } satisfies EnrollDeviceSecretResult;
+  },
+);
+
+export interface IssueDeviceTokenInput {
+  deviceId: string;
+  secret: string;
+}
+
+/**
+ * Exchanges a device credential for a Firebase custom token. This is the
+ * biometric-login path: the app proves possession of the enrolled device
+ * secret (protected by the OS biometric gate) and receives a normal
+ * Firebase session — backend authentication is NOT bypassed, the usual
+ * access/device checks still run on the resulting session.
+ *
+ * No Firebase Auth session is required here by design (the user is
+ * signed out); the 256-bit secret is the credential. Only the SHA-256
+ * hash is stored, compared in constant time.
+ */
+export const issueDeviceToken = onCall<IssueDeviceTokenInput>(
+  { region: REGION },
+  async (request) => {
+    const data = request.data ?? ({} as IssueDeviceTokenInput);
+    const deviceId =
+      typeof data.deviceId === "string" && /^[A-Za-z0-9._:-]{8,128}$/.test(data.deviceId)
+        ? data.deviceId
+        : null;
+    const secret =
+      typeof data.secret === "string" && /^[0-9a-f]{64}$/.test(data.secret)
+        ? data.secret
+        : null;
+    if (!deviceId || !secret) {
+      throw Errors.invalid("Device credential is invalid.", "invalid-device-credential");
+    }
+
+    const deviceSnap = await deviceDoc(deviceId).get();
+    const device = deviceSnap.data() as DeviceRecord | undefined;
+    if (!device || device.status !== "active" || !device.secretHash) {
+      throw Errors.invalid("Device credential is invalid.", "invalid-device-credential");
+    }
+    const expected = Buffer.from(device.secretHash, "hex");
+    const actual = Buffer.from(hashSecret(secret), "hex");
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      throw Errors.invalid("Device credential is invalid.", "invalid-device-credential");
+    }
+
+    const userSnap = await userDoc(device.uid).get();
+    if (!userSnap.exists) throw Errors.notRegistered();
+    const user = userSnap.data() as UserRecord;
+    if (user.status !== "active" || user.device?.id !== deviceId) {
+      throw Errors.deviceMismatch();
+    }
+
+    const token = await getAuth().createCustomToken(device.uid, { deviceId });
+    await db.collection("audit_log").add(
+      auditDoc(
+        null,
+        "device_token_issued",
+        device.uid,
+        deviceId,
+        { platform: device.platform },
+        clientIp(request),
+      ),
+    );
+    return { token };
+  },
+);
+
+export interface CompletePasswordChangeResult {
+  ok: boolean;
+}
+
+/**
+ * Called by the app after the user successfully changed their password
+ * (Firebase Auth re-authenticate + updatePassword happen client-side).
+ * Clears the admin-set mustChangePassword flag. The flag is only a UX
+ * gate — a modified client could clear it early, which only weakens the
+ * user's own account security, never anyone else's.
+ */
+export const completePasswordChange = onCall<Record<string, never>>(
+  { region: REGION },
+  async (request) => {
+    const authData = requireUser(request);
+    const uid = authData.uid;
+    const snap = await userDoc(uid).get();
+    if (!snap.exists) throw Errors.notRegistered();
+    if (snap.data()!.mustChangePassword === true) {
+      await userDoc(uid).update({ mustChangePassword: false, updatedAt: Date.now() });
+      await db.collection("audit_log").add(
+        auditDoc(
+          { uid, email: authData.token.email ?? null },
+          "password_changed",
+          uid,
+          snap.data()!.fullName,
+          {},
+          clientIp(request),
+        ),
+      );
+    }
+    return { ok: true } satisfies CompletePasswordChangeResult;
+  },
+);
 
 // ---------------------------------------------------------------------------
 // updateMyProfile

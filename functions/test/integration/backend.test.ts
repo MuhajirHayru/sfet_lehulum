@@ -11,7 +11,7 @@
 import { beforeAll, beforeEach, afterAll, describe, expect, it } from "vitest";
 import { deleteApp, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { verify as verifyJwtLike } from "node:crypto";
 
 process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
@@ -123,13 +123,13 @@ describe("registerAccount", () => {
     expect(result.status).toBe("created");
     const db = getFirestore();
     const user = (await db.collection("users").doc(uid).get()).data() as {
-      trialStartAt: number;
-      trialEndAt: number;
+      trialStartAt: Timestamp;
+      trialEndAt: Timestamp;
       device: { id: string };
       role: string;
       status: string;
     };
-    expect(user.trialEndAt - user.trialStartAt).toBe(14 * DAY);
+    expect(user.trialEndAt.toMillis() - user.trialStartAt.toMillis()).toBe(14 * DAY);
     expect(user.device?.id).toBe(deviceA.id);
     expect(user.role).toBe("user");
     expect(user.status).toBe("active");
@@ -219,8 +219,8 @@ describe("getAccessGrant", () => {
     const db = getFirestore();
     // Fast-forward the trial (simulating the passage of time server-side).
     await db.collection("users").doc(uid).update({
-      trialStartAt: Date.now() - 15 * DAY,
-      trialEndAt: Date.now() - DAY,
+      trialStartAt: Timestamp.fromMillis(Date.now() - 15 * DAY),
+      trialEndAt: Timestamp.fromMillis(Date.now() - DAY),
     });
     const denied = await getAccessGrant.run(userReq(uid, { device: deviceA }));
     expect(denied.allowed).toBe(false);
@@ -240,7 +240,7 @@ describe("getAccessGrant", () => {
     const { plans } = await listPlans.run(adminReq({}));
     // Expire the trial first so the subscription is the only entitlement.
     const db = getFirestore();
-    await db.collection("users").doc(uid).update({ trialEndAt: Date.now() - DAY });
+    await db.collection("users").doc(uid).update({ trialEndAt: Timestamp.fromMillis(Date.now() - DAY) });
     await assignPlan.run(adminReq({ uid, planId: plans[0].id }));
     let data = await getAccessGrant.run(userReq(uid, { device: deviceA }));
     expect(data.allowed).toBe(false); // payment pending
@@ -327,8 +327,8 @@ describe("admin API authorization", () => {
     const { uid } = await newUser("251911000022");
     const result = await extendTrial.run(adminReq({ uid, days: 7 }));
     const db = getFirestore();
-    const user = (await db.collection("users").doc(uid).get()).data() as { trialEndAt: number };
-    expect(Math.round((user.trialEndAt - result.trialEndAt) / DAY)).toBe(0);
+    const user = (await db.collection("users").doc(uid).get()).data() as { trialEndAt: Timestamp };
+    expect(Math.round((user.trialEndAt.toMillis() - result.trialEndAt) / DAY)).toBe(0);
   });
 
   it("revokes approved access", async () => {

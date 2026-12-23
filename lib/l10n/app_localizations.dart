@@ -1615,6 +1615,234 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Shop records stay on this phone. Only your account status uses the internet.'**
   String get dataStoredLocallyDesc;
+
+  /// No description provided for @subscriptionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription & payments'**
+  String get subscriptionTitle;
+
+  /// No description provided for @subscriptionSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a plan and pay directly'**
+  String get subscriptionSubtitle;
+
+  /// No description provided for @signInRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Please sign in to view subscriptions.'**
+  String get signInRequired;
+
+  /// No description provided for @choosePlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a plan'**
+  String get choosePlan;
+
+  /// No description provided for @noPlans.
+  ///
+  /// In en, this message translates to:
+  /// **'No subscription plans available yet.'**
+  String get noPlans;
+
+  /// No description provided for @perMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'per month'**
+  String get perMonth;
+
+  /// No description provided for @perYear.
+  ///
+  /// In en, this message translates to:
+  /// **'per year'**
+  String get perYear;
+
+  /// No description provided for @freePlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Free'**
+  String get freePlan;
+
+  /// No description provided for @subscribe.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscribe'**
+  String get subscribe;
+
+  /// No description provided for @requestPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Request'**
+  String get requestPlan;
+
+  /// No description provided for @myPayments.
+  ///
+  /// In en, this message translates to:
+  /// **'My payments'**
+  String get myPayments;
+
+  /// No description provided for @noPaymentsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No payments submitted yet.'**
+  String get noPaymentsYet;
+
+  /// No description provided for @statusApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved'**
+  String get statusApproved;
+
+  /// No description provided for @statusRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get statusRejected;
+
+  /// No description provided for @rejectionReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get rejectionReason;
+
+  /// No description provided for @contactSupport.
+  ///
+  /// In en, this message translates to:
+  /// **'Contact support (Telegram)'**
+  String get contactSupport;
+
+  /// No description provided for @paymentMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment method'**
+  String get paymentMethod;
+
+  /// No description provided for @payInstructions.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer the exact amount to the account above, then submit the transaction reference below.'**
+  String get payInstructions;
+
+  /// No description provided for @referenceNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Transaction / reference number'**
+  String get referenceNumber;
+
+  /// No description provided for @referenceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Telebirr code or bank transfer ref'**
+  String get referenceHint;
+
+  /// No description provided for @referenceRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the transaction reference number.'**
+  String get referenceRequired;
+
+  /// No description provided for @invalidReference.
+  ///
+  /// In en, this message translates to:
+  /// **'That reference looks invalid. Use the code from your receipt.'**
+  String get invalidReference;
+
+  /// No description provided for @duplicateReference.
+  ///
+  /// In en, this message translates to:
+  /// **'This reference was already submitted. Check your payment history.'**
+  String get duplicateReference;
+
+  /// No description provided for @amountPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount paid (ETB)'**
+  String get amountPaid;
+
+  /// No description provided for @invalidAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid amount.'**
+  String get invalidAmount;
+
+  /// No description provided for @optionalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional)'**
+  String get optionalNote;
+
+  /// No description provided for @attachReceipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Attach receipt (optional)'**
+  String get attachReceipt;
+
+  /// No description provided for @receiptTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Receipt image is too large. Please attach a smaller screenshot.'**
+  String get receiptTooLarge;
+
+  /// No description provided for @submitPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit payment'**
+  String get submitPayment;
+
+  /// No description provided for @paymentSubmittedOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment submitted — awaiting verification.'**
+  String get paymentSubmittedOk;
+
+  /// No description provided for @selectMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Select how you paid.'**
+  String get selectMethod;
+
+  /// No description provided for @noPaymentMethods.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment instructions are not available right now. Contact support.'**
+  String get noPaymentMethods;
+
+  /// No description provided for @changePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Change password'**
+  String get changePassword;
+
+  /// No description provided for @currentPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Current password'**
+  String get currentPassword;
+
+  /// No description provided for @newPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'New password'**
+  String get newPassword;
+
+  /// No description provided for @passwordRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your current password'**
+  String get passwordRequired;
+
+  /// No description provided for @passwordChangedOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Password changed successfully.'**
+  String get passwordChangedOk;
+
+  /// No description provided for @mustChangePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Your password was reset by the administrator. Choose a new password to continue.'**
+  String get mustChangePassword;
 }
 
 class _AppLocalizationsDelegate

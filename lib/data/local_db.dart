@@ -25,7 +25,7 @@ class LocalDb {
     await _migrateLegacyDatabase(dbPath);
     _database = await openDatabase(
       dbPath,
-      version: 5,
+      version: 6,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -194,8 +194,70 @@ class LocalDb {
         created_at TEXT NOT NULL
       )
     ''');
+    await _createSyncSchema(db);
     await _createIndexes(db);
   }
+
+  /// v6: cloud sync. Every synced table gets an `updated_ms` version
+  /// column (last local write, epoch ms — the conflict-resolution clock)
+  /// and a `sync_queue` table that records pending pushes. Rows written
+  /// by the sync pull carry their remote version so they never echo
+  /// back into the queue.
+  Future<void> _createSyncSchema(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_queue(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        table_name TEXT NOT NULL,
+        record_id TEXT NOT NULL,
+        op TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT NOT NULL DEFAULT '',
+        synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    for (final table in syncTables) {
+      final columns = await db.rawQuery('PRAGMA table_info($table)');
+      final hasUpdatedMs =
+          columns.any((column) => column['name'] == 'updated_ms');
+      if (!hasUpdatedMs) {
+        await db.execute(
+            'ALTER TABLE $table ADD COLUMN updated_ms INTEGER NOT NULL DEFAULT 0');
+      }
+      // Backfill: every pre-existing row is queued once so the first sync
+      // uploads the shop's current data to the cloud backup.
+      final ids = await db.query(table, columns: ['id']);
+      for (final row in ids) {
+        final id = row['id'] as String? ?? '';
+        if (id.isEmpty) continue;
+        await db.insert('sync_queue', {
+          'table_name': table,
+          'record_id': id,
+          'op': 'upsert',
+          'created_at': DateTime.now().toIso8601String(),
+          'attempts': 0,
+          'last_error': '',
+          'synced': 0,
+        });
+      }
+    }
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_sync_queue_pending '
+        'ON sync_queue(synced, id)');
+  }
+
+  /// Tables mirrored to Firestore under users/{uid}/shop/{table}/{id}.
+  /// fabric_samples and order_design_images are excluded: their payloads
+  /// are device-local file paths that cannot sync as Firestore docs.
+  static const syncTables = [
+    'customers',
+    'measurements',
+    'orders',
+    'order_items',
+    'payments',
+    'staff',
+    'order_status_history',
+  ];
 
   Future<void> _createIndexes(Database db) async {
     await db.execute(
@@ -325,11 +387,128 @@ class LocalDb {
       await db.execute(
           "ALTER TABLE orders ADD COLUMN fabric_pattern TEXT NOT NULL DEFAULT ''");
     }
+    if (oldVersion < 6) {
+      await _createSyncSchema(db);
+    }
   }
 
+  /// Upserts a row and enqueues it for cloud sync. [updated_ms] is the
+  /// local version clock used for conflict resolution; callers never set
+  /// it (the sync pull uses [applyRemoteUpsert] instead).
   Future<void> upsert(String table, Map<String, Object?> row) async {
     final db = await database;
-    await db.insert(table, row, conflictAlgorithm: ConflictAlgorithm.replace);
+    final copy = Map<String, Object?>.from(row);
+    final synced = syncTables.contains(table);
+    if (synced) {
+      copy['updated_ms'] = DateTime.now().millisecondsSinceEpoch;
+    }
+    await db.insert(table, copy, conflictAlgorithm: ConflictAlgorithm.replace);
+    if (synced) {
+      await _enqueue(table, copy['id'] as String? ?? '', 'upsert');
+    }
+  }
+
+  /// Writes a row pulled from Firestore WITHOUT enqueueing it — the
+  /// remote version becomes the local version so the next push sees no
+  /// pending change.
+  Future<void> applyRemoteUpsert(
+      String table, Map<String, Object?> row, int version) async {
+    final db = await database;
+    final copy = Map<String, Object?>.from(row);
+    copy['updated_ms'] = version;
+    await db.insert(table, copy, conflictAlgorithm: ConflictAlgorithm.replace);
+    // The remote version won: drop any pending local push for this
+    // record or it would resurrect stale data on the next sync.
+    await _dropPending(table, copy['id'] as String? ?? '');
+  }
+
+  /// Deletes a row pulled from Firestore without enqueueing.
+  Future<void> applyRemoteDelete(String table, String id) async {
+    final db = await database;
+    await db.delete(table, where: 'id = ?', whereArgs: [id]);
+    await _dropPending(table, id);
+  }
+
+  Future<void> _dropPending(String table, String recordId) async {
+    if (recordId.isEmpty) return;
+    final db = await database;
+    await db.delete(
+      'sync_queue',
+      where: 'table_name = ? AND record_id = ? AND synced = 0',
+      whereArgs: [table, recordId],
+    );
+  }
+
+  // ------------------------------------------------------- sync queue
+
+  Future<void> _enqueue(String table, String recordId, String op) async {
+    if (recordId.isEmpty) return;
+    final db = await database;
+    // Collapse repeated changes to the same record into one pending op:
+    // an upsert after a delete resurrects, a delete after an upsert wins.
+    await db.delete(
+      'sync_queue',
+      where: 'table_name = ? AND record_id = ? AND synced = 0',
+      whereArgs: [table, recordId],
+    );
+    await db.insert('sync_queue', {
+      'table_name': table,
+      'record_id': recordId,
+      'op': op,
+      'created_at': DateTime.now().toIso8601String(),
+      'attempts': 0,
+      'last_error': '',
+      'synced': 0,
+    });
+  }
+
+  /// Pending queue entries, oldest first.
+  Future<List<Map<String, Object?>>> pendingSync({int limit = 200}) async {
+    final db = await database;
+    return db.query('sync_queue',
+        where: 'synced = 0', orderBy: 'id ASC', limit: limit);
+  }
+
+  Future<Map<String, int>> syncStats() async {
+    final db = await database;
+    final pending = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM sync_queue WHERE synced = 0',
+    );
+    final failed = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM sync_queue '
+      'WHERE synced = 0 AND attempts > 0',
+    );
+    return {
+      'pending': (pending.first['c'] as num?)?.toInt() ?? 0,
+      'failed': (failed.first['c'] as num?)?.toInt() ?? 0,
+    };
+  }
+
+  /// Removes queue entries after a successful push.
+  Future<void> markSynced(List<int> queueIds) async {
+    if (queueIds.isEmpty) return;
+    final db = await database;
+    final marks = List.filled(queueIds.length, '?').join(',');
+    await db.delete('sync_queue',
+        where: 'id IN ($marks)', whereArgs: queueIds);
+  }
+
+  /// Records a failed push attempt (kept for retry with backoff info).
+  Future<void> markSyncFailed(int queueId, String error) async {
+    final db = await database;
+    await db.rawUpdate(
+      'UPDATE sync_queue SET attempts = attempts + 1, last_error = ? WHERE id = ?',
+      [error, queueId],
+    );
+  }
+
+  /// Local version stamp of a row (0 when unknown).
+  Future<int> localVersion(String table, String id) async {
+    final db = await database;
+    final rows = await db.query(table,
+        columns: ['updated_ms'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return 0;
+    return (rows.first['updated_ms'] as int?) ?? 0;
   }
 
   Future<List<Map<String, Object?>>> all(String table,
@@ -347,7 +526,8 @@ class LocalDb {
   }
 
   /// Deletes a customer plus every measurement, order, item, payment and
-  /// history entry that belongs to them, in one transaction.
+  /// history entry that belongs to them, in one transaction. Every removed
+  /// record is queued for cloud deletion.
   Future<void> deleteCustomerCascade(String customerId) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -355,38 +535,92 @@ class LocalDb {
               columns: ['id'], where: 'customer_id = ?', whereArgs: [customerId]))
           .map((r) => r['id'] as String)
           .toList();
+      final tombstones = <(String, String)>[];
       if (orderIds.isNotEmpty) {
         final marks = List.filled(orderIds.length, '?').join(',');
         final args = orderIds.toList();
-        await txn.delete('payments',
-            where: 'order_id IN ($marks)', whereArgs: args);
-        await txn.delete('order_items',
-            where: 'order_id IN ($marks)', whereArgs: args);
-        await txn.delete('order_status_history',
-            where: 'order_id IN ($marks)', whereArgs: args);
+        for (final table in ['payments', 'order_items', 'order_status_history']) {
+          final ids = (await txn.query(table,
+                  columns: ['id'],
+                  where: 'order_id IN ($marks)',
+                  whereArgs: args))
+              .map((r) => r['id'] as String)
+              .toList();
+          for (final id in ids) {
+            tombstones.add((table, id));
+          }
+          await txn.delete(table,
+              where: 'order_id IN ($marks)', whereArgs: args);
+        }
+      }
+      final measurementIds = (await txn.query('measurements',
+              columns: ['id'], where: 'customer_id = ?', whereArgs: [customerId]))
+          .map((r) => r['id'] as String)
+          .toList();
+      for (final id in measurementIds) {
+        tombstones.add(('measurements', id));
       }
       await txn.delete('measurements',
           where: 'customer_id = ?', whereArgs: [customerId]);
+      for (final id in orderIds) {
+        tombstones.add(('orders', id));
+      }
       await txn.delete('orders',
           where: 'customer_id = ?', whereArgs: [customerId]);
+      tombstones.add(('customers', customerId));
       await txn.delete('customers', where: 'id = ?', whereArgs: [customerId]);
+      for (final (table, id) in tombstones) {
+        await _enqueueTxn(txn, table, id, 'delete');
+      }
     });
   }
 
   Future<void> deleteOrderCascade(String orderId) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('payments', where: 'order_id = ?', whereArgs: [orderId]);
-      await txn.delete('order_items',
-          where: 'order_id = ?', whereArgs: [orderId]);
-      await txn.delete('order_status_history',
-          where: 'order_id = ?', whereArgs: [orderId]);
+      final tombstones = <(String, String)>[];
+      for (final table in ['payments', 'order_items', 'order_status_history']) {
+        final ids = (await txn.query(table,
+                columns: ['id'], where: 'order_id = ?', whereArgs: [orderId]))
+            .map((r) => r['id'] as String)
+            .toList();
+        for (final id in ids) {
+          tombstones.add((table, id));
+        }
+        await txn.delete(table, where: 'order_id = ?', whereArgs: [orderId]);
+      }
+      tombstones.add(('orders', orderId));
       await txn.delete('orders', where: 'id = ?', whereArgs: [orderId]);
+      for (final (table, id) in tombstones) {
+        await _enqueueTxn(txn, table, id, 'delete');
+      }
+    });
+  }
+
+  Future<void> _enqueueTxn(
+      Transaction txn, String table, String recordId, String op) async {
+    if (recordId.isEmpty || !syncTables.contains(table)) return;
+    await txn.delete(
+      'sync_queue',
+      where: 'table_name = ? AND record_id = ? AND synced = 0',
+      whereArgs: [table, recordId],
+    );
+    await txn.insert('sync_queue', {
+      'table_name': table,
+      'record_id': recordId,
+      'op': op,
+      'created_at': DateTime.now().toIso8601String(),
+      'attempts': 0,
+      'last_error': '',
+      'synced': 0,
     });
   }
 
   Future<void> delete(String table, String id) async {
     final db = await database;
     await db.delete(table, where: 'id = ?', whereArgs: [id]);
+    if (syncTables.contains(table)) {
+      await _enqueue(table, id, 'delete');
+    }
   }
 }

@@ -1,19 +1,21 @@
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/access_policy.dart';
 import '../core/device_id.dart';
-import '../core/grant.dart';
 import '../core/phone.dart';
 
 /// Where the app stands in the access lifecycle.
 enum AccountPhase {
-  /// Startup work (Firebase init, cached grant check) is running.
+  /// Startup work (Firebase init, cached access check) is running.
   loading,
 
   /// No signed-in user: show login / sign-up.
@@ -48,50 +50,60 @@ class AccountException implements Exception {
 /// Central account state: authentication, device binding, biometric
 /// unlock and access enforcement.
 ///
-/// Access is never decided by this class — it asks the getAccessGrant
-/// callable and (offline only) verifies the server-signed cached grant.
+/// Spark-plan architecture: there are no Cloud Functions, so the app reads
+/// and writes Firestore directly. Firestore security rules are the
+/// enforcement boundary — they pin the trial window to the server clock,
+/// whitelist every self-update and gate all admin data behind the `admin`
+/// custom claim. This class only *evaluates* the access policy for the UI;
+/// it cannot grant itself anything the rules would not already allow.
 class AccountProvider extends ChangeNotifier {
   AccountProvider({
     FirebaseAuth? auth,
-    FirebaseFunctions? functions,
+    FirebaseFirestore? firestore,
     FlutterSecureStorage? secureStorage,
     SharedPreferences? prefs,
   })  : _authOverride = auth,
-        _functionsOverride = functions,
+        _firestoreOverride = firestore,
         _secure = secureStorage ?? const FlutterSecureStorage(),
         _prefsOverride = prefs;
 
-  static const functionsRegion = 'africa-south1';
-  static const _kGrantTokenKey = 'sfet.grant.token';
-  static const _kBiometricPhoneKey = 'sfet.biometric.phone';
-  static const _kBiometricPasswordKey = 'sfet.biometric.password';
+  static const _kAccessCacheKey = 'sfet.access.cache';
+  // Biometric login uses a backend-issued device credential, never the
+  // account password. Legacy installs stored phone+password here; those
+  // keys are deleted on load.
+  static const _kBiometricDeviceKey = 'sfet.biometric.device';
+  static const _kBiometricSecretKey = 'sfet.biometric.secret';
+  static const _kLegacyBiometricPhoneKey = 'sfet.biometric.phone';
+  static const _kLegacyBiometricPasswordKey = 'sfet.biometric.password';
   static const _kBiometricEnabledKey = 'sfet.biometric.enabled';
-  static const _kLastServerTimeKey = 'sfet.grant.last_server_time';
   static const _kFailureCountKey = 'sfet.login.failures';
   static const _kLastFailureKey = 'sfet.login.last_failure_at';
+  static const _kLastLoginWriteMs = 15 * 60 * 1000;
 
   // Firebase singletons resolve lazily: constructing the provider must work
   // without an initialized Firebase app (widget tests, splash phase).
   final FirebaseAuth? _authOverride;
-  final FirebaseFunctions? _functionsOverride;
+  final FirebaseFirestore? _firestoreOverride;
   final FlutterSecureStorage _secure;
   final SharedPreferences? _prefsOverride;
   SharedPreferences? _lazyPrefs;
 
   FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
+  FirebaseFirestore get _db =>
+      _firestoreOverride ?? FirebaseFirestore.instance;
   FirebaseFunctions get _functions =>
-      _functionsOverride ??
-      FirebaseFunctions.instanceFor(region: functionsRegion);
+      FirebaseFunctions.instanceFor(region: 'africa-south1');
   SharedPreferences? get _prefs => _lazyPrefs;
 
   AccountPhase _phase = AccountPhase.loading;
   LockReason? _lockReason;
-  VerifiedGrant? _grant;
+  AccessDecision? _decision;
   String? _fullName;
   String? _phone;
   String? _address;
   bool _biometricAvailable = false;
   bool _biometricEnabled = false;
+  bool _mustChangePassword = false;
   bool _offline = false;
   bool _busy = false;
   final LocalAuthentication _localAuth = LocalAuthentication();
@@ -105,18 +117,24 @@ class AccountProvider extends ChangeNotifier {
   bool get offline => _offline;
   bool get biometricAvailable => _biometricAvailable;
   bool get biometricEnabled => _biometricEnabled;
+
+  /// True after an admin password reset until the user picks a new one.
+  bool get mustChangePassword => _mustChangePassword;
   bool get signedIn => _auth.currentUser != null;
 
-  /// Days of access remaining (from the server grant), null when unlimited.
+  /// Firebase Auth uid of the signed-in user (null when signed out).
+  String? get firebaseUid => _auth.currentUser?.uid;
+
+  /// Days of access remaining, null when unlimited.
   int? get daysRemaining {
-    final end = _grant?.payload.accessEndAt;
-    if (end == null) return null;
+    final end = _decision?.accessEndAt;
+    if (end == null) return _decision?.allowed == true ? null : 0;
     final now = DateTime.now().millisecondsSinceEpoch;
-    return end > now ? ((end - now) / 86400000).ceil() : 0;
+    return end > now ? ((end - now) / kDayMs).ceil() : 0;
   }
 
   /// Source of the current access: trial | subscription | approved.
-  String? get accessSource => _grant?.payload.source;
+  String? get accessSource => _decision?.source?.name;
 
   // ------------------------------------------------------------------
   // lifecycle
@@ -130,13 +148,24 @@ class AccountProvider extends ChangeNotifier {
   }
 
   /// Called once at startup. Resolves the signed-in state: online → fresh
-  /// grant; offline → verify the cached grant with the embedded key.
+  /// Firestore read; offline → evaluate the cached profile snapshot.
   Future<void> load() async {
     try {
       _lazyPrefs =
           _prefsOverride ?? _lazyPrefs ?? await SharedPreferences.getInstance();
-      final lastServerTime = _lazyPrefs!.getInt(_kLastServerTimeKey) ?? 0;
       _biometricEnabled = _lazyPrefs!.getBool(_kBiometricEnabledKey) ?? false;
+      // Purge the legacy phone+password biometric credentials — the new
+      // scheme stores a backend-issued device secret instead.
+      await _secure.delete(key: _kLegacyBiometricPhoneKey);
+      await _secure.delete(key: _kLegacyBiometricPasswordKey);
+      if (_biometricEnabled &&
+          (await _secure.read(key: _kBiometricSecretKey)) == null) {
+        // Enabled flag survived but the credential did not (reinstall,
+        // biometric re-enrollment wiped the keystore, admin reset): the
+        // user must sign in once with their password and re-enable.
+        _biometricEnabled = false;
+        await _lazyPrefs!.setBool(_kBiometricEnabledKey, false);
+      }
       try {
         _biometricAvailable = await _localAuth.isDeviceSupported();
       } catch (_) {
@@ -150,9 +179,8 @@ class AccountProvider extends ChangeNotifier {
       }
 
       final device = await DeviceIdentity.id();
-      // Try the online path first.
       try {
-        await _refreshGrant(device, allowCacheFallback: false);
+        await _refreshAccess(device, allowCacheFallback: false);
         _offline = false;
       } on AccountException {
         rethrow;
@@ -163,18 +191,20 @@ class AccountProvider extends ChangeNotifier {
         _rememberAuthFailure(e.code);
         return;
       } catch (_) {
-        // Network (or server) unavailable → fall back to the cached grant.
-        final ok = await _tryCachedGrant(user.uid, device, lastServerTime);
+        // Network (or rules) unavailable → fall back to the cached profile.
+        final ok = await _tryCachedAccess(user.uid, device);
         _offline = !ok;
-        _phase = ok ? AccountPhase.allowed : _phase;
         if (!ok) {
           _phase = AccountPhase.locked;
           _lockReason = LockReason.unknown;
+          return;
         }
+        _phase = _decision!.allowed ? AccountPhase.allowed : AccountPhase.locked;
+        _lockReason = _decision!.allowed ? null : _reasonFrom(_decision!);
         return;
       }
-      _phase = _grant!.payload.allowed ? AccountPhase.allowed : AccountPhase.locked;
-      _lockReason = _grant!.payload.allowed ? null : _reasonFrom(_grant!.payload.reason);
+      _phase = _decision!.allowed ? AccountPhase.allowed : AccountPhase.locked;
+      _lockReason = _decision!.allowed ? null : _reasonFrom(_decision!);
     } finally {
       notifyListeners();
     }
@@ -184,8 +214,10 @@ class AccountProvider extends ChangeNotifier {
   // sign up
   // ------------------------------------------------------------------
 
-  /// Creates the Auth account, then asks the backend to finish registration
-  /// (device lock + 14-day trial). Throws [AccountException] on failure.
+  /// Creates the Auth account, then writes the registration documents
+  /// (users/{uid}, devices/{id}, audit_log) in one batch. Security rules
+  /// validate every field server-side; a taken device id makes the device
+  /// doc write fail, and the fresh Auth account is rolled back.
   Future<void> signUp({
     required String fullName,
     required String phoneRaw,
@@ -207,16 +239,13 @@ class AccountProvider extends ChangeNotifier {
       } on FirebaseAuthException catch (e) {
         throw _authErrorToAccountException(e);
       }
+      final uid = credential.user!.uid;
       try {
-        await _callRegister(
-          fullName: fullName,
-          phone: phone,
-          address: address,
-        );
-        await _finishLogin(credential.user!);
+        await _register(uid, fullName: fullName, phone: phone, address: address);
+        await _finishLogin(uid);
       } on AccountException {
-        // The function deleted the fresh Auth account when the device was
-        // taken; make sure the client is signed out either way.
+        // Roll back the Auth account so a failed registration leaves
+        // nothing behind (same contract the callable had).
         await _auth.currentUser?.delete().catchError((_) {});
         await _signOutInternal();
         rethrow;
@@ -224,24 +253,116 @@ class AccountProvider extends ChangeNotifier {
     });
   }
 
-  Future<void> _callRegister({
+  Future<void> _register(
+    String uid, {
     required String fullName,
     required String phone,
     required String address,
   }) async {
     final device = await DeviceIdentity.describe();
+    final deviceRef = _db.collection('devices').doc(device.id);
+
+    // Friendly pre-check; the rules are the real enforcement (creating
+    // over an existing doc is an update and non-admins can't update).
     try {
-      await _functions
-          .httpsCallable('registerAccount',
-              options: HttpsCallableOptions(timeout: const Duration(seconds: 30)))
-          .call({
-        'fullName': fullName,
+      final existing = await deviceRef.get();
+      final data = existing.data();
+      if (existing.exists &&
+          data?['status'] == 'active' &&
+          data?['uid'] != uid) {
+        throw AccountException(
+          'device-already-registered',
+          'This device is already registered to another account. '
+              'Contact the administrator.',
+        );
+      }
+    } on FirebaseException {
+      // Couldn't check (offline/rules) — let the batch decide.
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final trial = trialWindow();
+    final userRecord = <String, dynamic>{
+      'uid': uid,
+      'role': 'user',
+      'status': 'active',
+      'fullName': fullName,
+      'phone': phone,
+      'address': address,
+      'authEmail': phoneToAuthEmail(phone),
+      'createdAt': now,
+      'updatedAt': now,
+      'lastLoginAt': now,
+      'trialStartAt': trial.startAt,
+      'trialEndAt': trial.endAt,
+      'access': {
+        'approved': false,
+        'approvedAt': null,
+        'approvedBy': null,
+        'approvedUntil': null,
+        'revoked': false,
+        'revokedAt': null,
+        'revokedBy': null,
+        'revokedReason': null,
+      },
+      'subscription': null,
+      'device': {
+        'id': device.id,
+        'model': device.model,
+        'platform': device.platform,
+        'osVersion': device.osVersion,
+        'appVersion': device.appVersion,
+        'registeredAt': now,
+      },
+      'pendingDevice': null,
+      'blockedAt': null,
+      'blockedBy': null,
+      'blockReason': null,
+    };
+
+    final deviceRecord = <String, dynamic>{
+      'id': device.id,
+      'uid': uid,
+      'model': device.model,
+      'platform': device.platform,
+      'osVersion': device.osVersion,
+      'appVersion': device.appVersion,
+      'registeredAt': now,
+      'status': 'active',
+      'releasedAt': null,
+      'releasedBy': null,
+    };
+
+    final auditRecord = <String, dynamic>{
+      'at': now,
+      'actorUid': uid,
+      'actorEmail': phoneToAuthEmail(phone),
+      'action': 'account_registered',
+      'targetUid': uid,
+      'target': fullName,
+      'details': {
         'phone': phone,
-        'address': address,
-        'device': device.toMap(),
-      });
-    } on FirebaseFunctionsException catch (e) {
-      throw AccountException(_detailCode(e), _friendlyMessage(e));
+        'deviceId': device.id,
+        'platform': device.platform,
+      },
+      'ip': null,
+    };
+
+    final batch = _db.batch();
+    batch.set(_db.collection('users').doc(uid), userRecord);
+    batch.set(deviceRef, deviceRecord);
+    batch.set(_db.collection('audit_log').doc(), auditRecord);
+    try {
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw AccountException(
+          'device-already-registered',
+          'This device is already registered to another account. '
+              'Contact the administrator.',
+        );
+      }
+      throw AccountException('register-failed', _friendlyFirestoreError(e));
     }
   }
 
@@ -249,7 +370,7 @@ class AccountProvider extends ChangeNotifier {
   // sign in
   // ------------------------------------------------------------------
 
-  /// Phone + password sign-in, then a fresh access grant.
+  /// Phone + password sign-in, then a fresh access check.
   Future<void> signIn({
     required String phoneRaw,
     required String password,
@@ -265,7 +386,7 @@ class AccountProvider extends ChangeNotifier {
           email: phoneToAuthEmail(phone),
           password: password,
         );
-        await _finishLogin(credential.user!);
+        await _finishLogin(credential.user!.uid);
         _rememberSuccess();
       } on FirebaseAuthException catch (e) {
         _rememberAuthFailure(e.code);
@@ -274,11 +395,11 @@ class AccountProvider extends ChangeNotifier {
     });
   }
 
-  Future<void> _finishLogin(User user) async {
+  Future<void> _finishLogin(String uid) async {
     final device = await DeviceIdentity.id();
-    await _refreshGrant(device, allowCacheFallback: false);
-    if (!_grant!.payload.allowed) {
-      _lockReason = _reasonFrom(_grant!.payload.reason);
+    await _refreshAccess(device, allowCacheFallback: false);
+    if (!_decision!.allowed) {
+      _lockReason = _reasonFrom(_decision!);
       _phase = AccountPhase.locked;
       notifyListeners();
       return;
@@ -293,16 +414,14 @@ class AccountProvider extends ChangeNotifier {
   // ------------------------------------------------------------------
 
   /// Enables fingerprint/Face ID for this device. Requires the user to
-  /// confirm the biometric prompt and stores the phone+password pair ONLY
-  /// in secure storage (Android Keystore-backed / iOS Keychain).
-  Future<void> enableBiometric({
-    required String phoneRaw,
-    required String password,
-  }) async {
+  /// confirm the biometric prompt, then asks the backend to issue a
+  /// device credential for the bound device. Only that credential —
+  /// never the password — is stored, and only in secure storage
+  /// (Android Keystore-backed / iOS Keychain).
+  Future<void> enableBiometric() async {
     await _guard(() async {
-      final phone = normalizePhone(phoneRaw);
-      if (phone == null) {
-        throw AccountException('invalid-phone', 'Enter a valid phone number.');
+      if (_auth.currentUser == null) {
+        throw AccountException('signed-out', 'You must be signed in.');
       }
       final didAuth = await _localAuth.authenticate(
         localizedReason: 'Confirm to enable biometric login',
@@ -312,8 +431,18 @@ class AccountProvider extends ChangeNotifier {
       if (!didAuth) {
         throw AccountException('biometric-failed', 'Biometric authentication failed.');
       }
-      await _secure.write(key: _kBiometricPhoneKey, value: phone);
-      await _secure.write(key: _kBiometricPasswordKey, value: password);
+      final device = await DeviceIdentity.describe();
+      final result = await _functions
+          .httpsCallable('enrollDeviceSecret')
+          .call<Map<String, dynamic>>({'device': device.toMap()});
+      final data = Map<String, dynamic>.from(result.data as Map);
+      final secret = data['secret'] as String?;
+      final deviceId = data['deviceId'] as String?;
+      if (secret == null || deviceId == null) {
+        throw AccountException('biometric-failed', 'Could not enroll this device.');
+      }
+      await _secure.write(key: _kBiometricDeviceKey, value: deviceId);
+      await _secure.write(key: _kBiometricSecretKey, value: secret);
       await _lazyPrefs?.setBool(_kBiometricEnabledKey, true);
       _biometricEnabled = true;
       notifyListeners();
@@ -321,20 +450,24 @@ class AccountProvider extends ChangeNotifier {
   }
 
   Future<void> disableBiometric() async {
-    await _secure.delete(key: _kBiometricPhoneKey);
-    await _secure.delete(key: _kBiometricPasswordKey);
+    await _secure.delete(key: _kBiometricDeviceKey);
+    await _secure.delete(key: _kBiometricSecretKey);
     await _lazyPrefs?.setBool(_kBiometricEnabledKey, false);
     _biometricEnabled = false;
     notifyListeners();
   }
 
-  /// Unlocks with fingerprint / Face ID using the stored credentials.
-  /// Phone + password remain the fallback at all times.
+  /// Unlocks with fingerprint / Face ID: the biometric prompt authorizes
+  /// release of the stored device credential, which the backend exchanges
+  /// for a Firebase custom token. The normal sign-in + device-binding +
+  /// access checks then run exactly as they do for a password login —
+  /// biometrics never bypass backend authentication. Phone + password
+  /// remain the fallback at all times.
   Future<void> signInWithBiometrics() async {
     await _guard(() async {
-      final phone = await _secure.read(key: _kBiometricPhoneKey);
-      final password = await _secure.read(key: _kBiometricPasswordKey);
-      if (phone == null || password == null) {
+      final deviceId = await _secure.read(key: _kBiometricDeviceKey);
+      final secret = await _secure.read(key: _kBiometricSecretKey);
+      if (deviceId == null || secret == null) {
         throw AccountException('no-biometric-credentials', 'Biometric login is not set up.');
       }
       final didAuth = await _localAuth.authenticate(
@@ -345,131 +478,304 @@ class AccountProvider extends ChangeNotifier {
       if (!didAuth) {
         throw AccountException('biometric-failed', 'Biometric authentication failed.');
       }
-      await signIn(phoneRaw: phone, password: password);
+      try {
+        final result = await _functions
+            .httpsCallable('issueDeviceToken')
+            .call<Map<String, dynamic>>({'deviceId': deviceId, 'secret': secret});
+        final token = (result.data as Map)['token'] as String?;
+        if (token == null) throw StateError('no token');
+        final credential = await _auth.signInWithCustomToken(token);
+        await _finishLogin(credential.user!.uid);
+        _rememberSuccess();
+      } on FirebaseFunctionsException catch (e) {
+        final code = (e.details is Map ? e.details['code'] : null) as String? ??
+            e.code;
+        if (code == 'invalid-device-credential' ||
+            code == 'device-mismatch' ||
+            code == 'not-registered') {
+          // Credential revoked (admin reset, device change, biometric
+          // re-enrollment): drop it so the user re-enables biometrics
+          // after a normal password login.
+          await disableBiometric();
+        }
+        throw AccountException('biometric-failed', 'Biometric login failed.');
+      } on FirebaseAuthException catch (e) {
+        _rememberAuthFailure(e.code);
+        throw _authErrorToAccountException(e);
+      }
     });
   }
 
   // ------------------------------------------------------------------
-  // grant refresh / offline
+  // access refresh / offline
   // ------------------------------------------------------------------
 
-  /// Re-checks access with the server (call on app resume, after coming
-  /// back online, and periodically). Falls back to the cached grant offline.
+  /// Re-checks access against Firestore (call on app resume, after coming
+  /// back online, and periodically). Falls back to the cached profile
+  /// snapshot when the network is unavailable.
   Future<void> refreshAccess() async {
     if (_auth.currentUser == null) return;
     try {
       final device = await DeviceIdentity.id();
-      await _refreshGrant(device, allowCacheFallback: true);
-      _phase = _grant!.payload.allowed ? AccountPhase.allowed : AccountPhase.locked;
-      _lockReason = _grant!.payload.allowed ? null : _reasonFrom(_grant!.payload.reason);
+      await _refreshAccess(device, allowCacheFallback: true);
+      _phase = _decision!.allowed ? AccountPhase.allowed : AccountPhase.locked;
+      _lockReason = _decision!.allowed ? null : _reasonFrom(_decision!);
     } catch (_) {
       // Keep the current phase; the UI shows the offline banner via [offline].
     }
     notifyListeners();
   }
 
-  Future<void> _refreshGrant(String deviceId, {required bool allowCacheFallback}) async {
+  /// The online path: read users/{uid}, apply the device-binding rules,
+  /// evaluate the access policy and cache the snapshot for offline use.
+  Future<void> _refreshAccess(String deviceId, {required bool allowCacheFallback}) async {
+    final uid = _auth.currentUser!.uid;
+    final userRef = _db.collection('users').doc(uid);
+    final snap = await userRef.get();
+    if (!snap.exists) {
+      throw AccountException('not-registered',
+          'This account is not registered. Please sign up again.');
+    }
+    final user = Map<String, dynamic>.from(snap.data()!);
     final device = await DeviceIdentity.describe();
-    try {
-      final result = await _functions
-          .httpsCallable('getAccessGrant',
-              options: HttpsCallableOptions(timeout: const Duration(seconds: 20)))
-          .call({'device': device.toMap()});
-      final data = Map<String, dynamic>.from(result.data as Map);
-      final token = data['token'] as String;
-      // Verify the signature before trusting the payload (defense in depth:
-      // the server signs, the client double-checks).
-      final check = await verifyGrantToken(
-        token,
-        expectedUid: _auth.currentUser!.uid,
-        expectedDeviceId: deviceId,
-        deviceNowMs: DateTime.now().millisecondsSinceEpoch,
-        lastServerTimeMs: _prefs?.getInt(_kLastServerTimeKey) ?? 0,
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    AccessDecision decision;
+    final bound = user['device'];
+    if (bound == null) {
+      // No binding (fresh account or admin unbind): claim this device.
+      // Rules allow it only while device == null, and the devices/{id}
+      // create fails if another account owns the id.
+      try {
+        final batch = _db.batch();
+        batch.set(_db.collection('devices').doc(device.id), {
+          'id': device.id,
+          'uid': uid,
+          'model': device.model,
+          'platform': device.platform,
+          'osVersion': device.osVersion,
+          'appVersion': device.appVersion,
+          'registeredAt': now,
+          'status': 'active',
+          'releasedAt': null,
+          'releasedBy': null,
+        });
+        batch.update(userRef, {
+          'device': {
+            'id': device.id,
+            'model': device.model,
+            'platform': device.platform,
+            'osVersion': device.osVersion,
+            'appVersion': device.appVersion,
+            'registeredAt': now,
+          },
+          'pendingDevice': null,
+          'lastLoginAt': now,
+          'updatedAt': now,
+        });
+        await batch.commit();
+        user['device'] = {
+          'id': device.id,
+          'registeredAt': now,
+        };
+        user['pendingDevice'] = null;
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') {
+          // Device id owned by someone else.
+          decision = const AccessDecision(
+            allowed: false,
+            reason: DenyReason.deviceInUse,
+            accessEndAt: null,
+            source: null,
+          );
+          _decision = decision;
+          return;
+        }
+        rethrow;
+      }
+      decision = evaluateAccess(user, now);
+    } else if ((bound as Map)['id'] != device.id) {
+      // Login from an unknown device: never granted, but remembered so
+      // the admin can approve the change from the dashboard.
+      final pending = user['pendingDevice'];
+      if (pending == null || (pending as Map)['id'] != device.id) {
+        try {
+          await userRef.update({
+            'pendingDevice': {
+              'id': device.id,
+              'model': device.model,
+              'platform': device.platform,
+              'osVersion': device.osVersion,
+              'appVersion': device.appVersion,
+              'requestedAt': now,
+            },
+            'updatedAt': now,
+          });
+        } on FirebaseException {
+          // Best effort: even if the write is denied the lock still applies.
+        }
+      }
+      decision = const AccessDecision(
+        allowed: false,
+        reason: DenyReason.devicePending,
+        accessEndAt: null,
+        source: null,
       );
-      if (check == GrantCheck.valid) {
-        _grant = grantFromToken(token);
-        await _persistGrant(token);
-      } else {
-        _grant = null;
+    } else {
+      // Same device: refresh lastLoginAt at most every 15 minutes.
+      final last = msOf(user['lastLoginAt']) ?? 0;
+      if (now - last > _kLastLoginWriteMs) {
+        try {
+          await userRef.update({'lastLoginAt': now, 'updatedAt': now});
+        } on FirebaseException {
+          // Cosmetic field — ignore failures.
+        }
       }
-      final payload = _grant?.payload;
-      final profile = Map<String, dynamic>.from(data['user'] as Map? ?? {});
-      _fullName = profile['fullName'] as String? ?? _fullName;
-      _phone = profile['phone'] as String? ?? _phone;
-      _address = profile['address'] as String? ?? _address;
-      if (payload != null && !payload.allowed && payload.reason == 'device_pending') {
-        // Server recorded the new device; keep the grant null so the UI
-        // shows the pending screen.
-        _grant = null;
+      user['pendingDevice'] = null;
+      decision = evaluateAccess(user, now);
+    }
+
+    _decision = decision;
+    _mustChangePassword = user['mustChangePassword'] == true;
+    _fullName = user['fullName'] as String? ?? _fullName;
+    _phone = user['phone'] as String? ?? _phone;
+    _address = user['address'] as String? ?? _address;
+    await _persistAccessCache(user, device.id);
+  }
+
+  /// Offline fallback: evaluate the last cached profile. Trusted only
+  /// for [kOfflineAccessMaxAgeMs] after the last successful server read —
+  /// the same bound the signed grants used to have.
+  Future<bool> _tryCachedAccess(String uid, String deviceId) async {
+    final raw = await _secure.read(key: _kAccessCacheKey);
+    if (raw == null) return false;
+    try {
+      final cache = jsonDecode(raw) as Map<String, dynamic>;
+      final savedAt = cache['savedAt'] as int? ?? 0;
+      if (DateTime.now().millisecondsSinceEpoch - savedAt >
+          kOfflineAccessMaxAgeMs) {
+        return false;
       }
-    } on FirebaseFunctionsException catch (e) {
-      final detail = _detailCode(e);
-      if (detail == 'not-registered') {
-        throw AccountException(detail, _friendlyMessage(e));
+      final user = Map<String, dynamic>.from(cache['user'] as Map);
+      final device = user['device'];
+      if (device == null || (device as Map)['id'] != deviceId) {
+        _decision = const AccessDecision(
+          allowed: false,
+          reason: DenyReason.devicePending,
+          accessEndAt: null,
+          source: null,
+        );
+        return true;
       }
-      if (detail == 'device-already-registered' ||
-          detail == 'device-mismatch' ||
-          detail == 'account-blocked') {
-        throw AccountException(detail, _friendlyMessage(e));
-      }
-      if (!allowCacheFallback) rethrow;
-      final ok = await _tryCachedGrant(_auth.currentUser!.uid, deviceId, _prefs?.getInt(_kLastServerTimeKey) ?? 0);
-      if (!ok) rethrow;
+      _decision = evaluateAccess(user, DateTime.now().millisecondsSinceEpoch);
+      _mustChangePassword = user['mustChangePassword'] == true;
+      _fullName = user['fullName'] as String? ?? _fullName;
+      _phone = user['phone'] as String? ?? _phone;
+      _address = user['address'] as String? ?? _address;
+      return _decision!.allowed;
+    } catch (_) {
+      return false;
     }
   }
 
-  Future<bool> _tryCachedGrant(String uid, String deviceId, int lastServerTime) async {
-    final token = await _secure.read(key: _kGrantTokenKey);
-    if (token == null) return false;
-    final check = await verifyGrantToken(
-      token,
-      expectedUid: uid,
-      expectedDeviceId: deviceId,
-      deviceNowMs: DateTime.now().millisecondsSinceEpoch,
-      lastServerTimeMs: lastServerTime,
-    );
-    if (check != GrantCheck.valid) return false;
-    _grant = grantFromToken(token);
-    return _grant!.payload.allowed;
-  }
+  /// Caches the fields needed for the offline decision. Timestamps are
+  /// stored via [msOf]-compatible values (ints) so the cache survives
+  /// JSON round-trips.
+  Future<void> _persistAccessCache(Map<String, dynamic> user, String deviceId) async {
+    dynamic plain(dynamic v) {
+      if (v is Timestamp) return v.millisecondsSinceEpoch;
+      if (v is Map) {
+        return v.map((k, val) => MapEntry(k.toString(), plain(val)));
+      }
+      if (v is List) return v.map(plain).toList();
+      return v;
+    }
 
-  Future<void> _persistGrant(String token) async {
-    await _secure.write(key: _kGrantTokenKey, value: token);
-    await _lazyPrefs?.setInt(
-      _kLastServerTimeKey,
-      DateTime.now().millisecondsSinceEpoch,
-    );
+    final cache = {
+      'savedAt': DateTime.now().millisecondsSinceEpoch,
+      'deviceId': deviceId,
+      'user': plain(user),
+    };
+    await _secure.write(key: _kAccessCacheKey, value: jsonEncode(cache));
   }
 
   // ------------------------------------------------------------------
   // profile / sign out
   // ------------------------------------------------------------------
 
+  /// Edits only the whitelisted profile fields; rules reject anything else.
   Future<void> updateProfile({String? fullName, String? address}) async {
     await _guard(() async {
-      try {
-        await _functions.httpsCallable('updateMyProfile').call({
-          if (fullName != null) 'fullName': fullName,
-          if (address != null) 'address': address,
-        });
-        if (fullName != null) _fullName = fullName;
-        if (address != null) _address = address;
-        notifyListeners();
-      } on FirebaseFunctionsException catch (e) {
-        throw AccountException(_detailCode(e), _friendlyMessage(e));
+      final uid = _auth.currentUser?.uid;
+      if (uid == null) {
+        throw AccountException('signed-out', 'You must be signed in.');
       }
+      final patch = <String, dynamic>{
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      };
+      if (fullName != null) patch['fullName'] = fullName;
+      if (address != null) patch['address'] = address;
+      try {
+        await _db.collection('users').doc(uid).update(patch);
+      } on FirebaseException catch (e) {
+        throw AccountException(_detailCode(e), _friendlyFirestoreError(e));
+      }
+      if (fullName != null) _fullName = fullName;
+      if (address != null) _address = address;
+      notifyListeners();
     });
   }
 
-  /// Signs out and clears every cached credential (grant + biometrics).
+  /// Signs out and clears the session + access cache. The biometric
+  /// preference and its device credential are preserved: they are bound
+  /// to this device, useless on any other, and let the same user sign
+  /// back in with biometrics — exactly what the spec requires. Local
+  /// shop data is untouched.
   Future<void> signOut() async {
     await _signOutInternal();
-    await _secure.delete(key: _kGrantTokenKey);
-    await disableBiometric();
-    _grant = null;
+    await _secure.delete(key: _kAccessCacheKey);
+    _decision = null;
+    _mustChangePassword = false;
     _phase = AccountPhase.signedOut;
     _lockReason = null;
     notifyListeners();
+  }
+
+  /// Self-service password change: re-authenticate with the current
+  /// password, set the new one, then ask the backend to clear the
+  /// mustChangePassword flag an admin reset may have raised.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _guard(() async {
+      final user = _auth.currentUser;
+      final phone = _phone;
+      if (user == null || phone == null) {
+        throw AccountException('signed-out', 'You must be signed in.');
+      }
+      try {
+        await user.reauthenticateWithCredential(
+          EmailAuthProvider.credential(
+            email: phoneToAuthEmail(normalizePhone(phone) ?? phone),
+            password: currentPassword,
+          ),
+        );
+        await user.updatePassword(newPassword);
+      } on FirebaseAuthException catch (e) {
+        throw _authErrorToAccountException(e);
+      }
+      try {
+        await _functions
+            .httpsCallable('completePasswordChange')
+            .call();
+      } catch (_) {
+        // The flag clear is best-effort; the password itself already
+        // changed. Worst case the user sees the change screen once more.
+      }
+      _mustChangePassword = false;
+      notifyListeners();
+    });
   }
 
   Future<void> _signOutInternal() async {
@@ -492,29 +798,21 @@ class AccountProvider extends ChangeNotifier {
     }
   }
 
-  LockReason _reasonFrom(String? reason) {
-    switch (reason) {
-      case 'blocked':
+  LockReason _reasonFrom(AccessDecision decision) {
+    switch (decision.reason) {
+      case DenyReason.blocked:
         return LockReason.blocked;
-      case 'revoked':
+      case DenyReason.revoked:
         return LockReason.revoked;
-      case 'expired':
+      case DenyReason.expired:
         return LockReason.trialExpired;
-      case 'device_pending':
+      case DenyReason.devicePending:
         return LockReason.devicePending;
-      case 'device_in_use':
+      case DenyReason.deviceInUse:
         return LockReason.deviceInUse;
-      default:
+      case null:
         return LockReason.unknown;
     }
-  }
-
-  String _detailCode(FirebaseFunctionsException e) {
-    final details = e.details;
-    if (details is Map && details['code'] is String) {
-      return details['code'] as String;
-    }
-    return e.code;
   }
 
   /// Login throttling: exponential backoff after repeated failures. The
@@ -566,30 +864,39 @@ class AccountProvider extends ChangeNotifier {
       case 'account-exists-with-different-credential':
         return AccountException(
           'phone-in-use',
-          'An account with this phone number already exists. Sign in instead.',
+          'This phone number is already registered. Try signing in instead.',
         );
       case 'weak-password':
-        return AccountException('weak-password', 'Password is too weak.');
+        return AccountException(
+          'weak-password',
+          'Password is too weak. Use at least 8 characters.',
+        );
       case 'too-many-requests':
         return AccountException(
           'too-many-attempts',
-          'Too many attempts. Please wait and try again.',
+          'Too many attempts. Please wait a moment and try again.',
         );
       case 'network-request-failed':
         return AccountException('offline', 'No internet connection.');
       case 'user-disabled':
         return AccountException('account-blocked', 'This account has been blocked.');
       default:
-        return AccountException(e.code, e.message ?? 'Sign-in failed.');
+        return AccountException('auth-error', e.message ?? 'Sign-in failed.');
     }
   }
 
-  /// Maps server error codes to UI message keys (the UI translates them).
-  String _friendlyMessage(FirebaseFunctionsException e) => _detailCode(e);
+  String _detailCode(FirebaseException e) => e.code;
 
-  /// Test support: expose the internal grant.
-  @visibleForTesting
-  VerifiedGrant? get grantForTest => _grant;
+  String _friendlyFirestoreError(FirebaseException e) {
+    switch (e.code) {
+      case 'permission-denied':
+        return 'This action is not allowed.';
+      case 'unavailable':
+        return 'No connection. Check your internet and try again.';
+      default:
+        return e.message ?? 'Something went wrong. Please try again.';
+    }
+  }
 
   // ------------------------------------------------------------------
   // test support: UI tests drive the provider without Firebase
@@ -618,21 +925,17 @@ class AccountProvider extends ChangeNotifier {
     if (biometricAvailable != null) _biometricAvailable = biometricAvailable;
     if (biometricEnabled != null) _biometricEnabled = biometricEnabled;
     if (accessSource != null) {
-      _grant = VerifiedGrant(
-        GrantPayload(
-          uid: 'test-uid',
-          deviceId: 'test-device',
-          allowed: true,
-          reason: null,
-          issuedAt: 0,
-          expiresAt: 9e15.toInt(),
-          accessEndAt:
-              daysRemaining == null ? null : DateTime.now().millisecondsSinceEpoch + daysRemaining * 86400000,
-          trialEndAt: null,
-          subscriptionEndAt: null,
-          source: accessSource,
+      _decision = AccessDecision(
+        allowed: true,
+        reason: null,
+        accessEndAt: daysRemaining == null
+            ? null
+            : DateTime.now().millisecondsSinceEpoch +
+                daysRemaining * kDayMs,
+        source: AccessSource.values.firstWhere(
+          (s) => s.name == accessSource,
+          orElse: () => AccessSource.trial,
         ),
-        'test.token',
       );
     }
     notifyListeners();

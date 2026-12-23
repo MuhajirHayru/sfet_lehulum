@@ -1,0 +1,10 @@
+{
+  "buildCommand": "echo 'static site'",
+  "outputDirectory": "src",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

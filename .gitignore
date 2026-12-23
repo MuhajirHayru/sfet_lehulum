@@ -54,6 +54,9 @@ functions/lib/
 dashboard/node_modules/
 dashboard/dist/
 
+# Dashboard per-project web config (public identifiers, kept out of the repo)
+dashboard/src/firebase-config.js
+
 # Firebase local state
 .firebase/
 firestore-debug.log

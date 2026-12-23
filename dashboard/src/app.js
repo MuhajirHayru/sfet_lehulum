@@ -1,10 +1,15 @@
 /**
- * sfet_lehulum admin dashboard.
+ * sfet_lehulum admin dashboard — Spark-plan edition.
  *
  * Firebase Auth (email+password) + the `admin` custom claim gate every
- * screen; all privileged work goes through the Cloud Functions admin API —
- * the dashboard never talks to Firestore directly, so the security rules
- * can stay strict.
+ * screen. There are no Cloud Functions on the free plan, so the dashboard
+ * reads and writes Firestore directly; firestore.rules enforce that only
+ * admin-claim tokens can touch users/plans/payments/audit_log.
+ *
+ * Operations that genuinely need the Admin SDK (delete the Auth account,
+ * reset a user's password, grant the admin claim) cannot run in a browser
+ * — they live in functions/scripts/ and run locally with a service-account
+ * key.
  */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import {
@@ -15,6 +20,24 @@ import {
   connectAuthEmulator,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  getDocs,
+  query,
+  where,
+  orderBy,
+  limit,
+  startAfter,
+  writeBatch,
+  Timestamp,
+  connectFirestoreEmulator,
+} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import {
   getFunctions,
   httpsCallable,
   connectFunctionsEmulator,
@@ -23,17 +46,35 @@ import { Chart } from 'https://cdn.jsdelivr.net/npm/chart.js@4.6.3/+esm';
 
 const app = initializeApp(window.FIREBASE_CONFIG);
 const auth = getAuth(app);
+const db = getFirestore(app);
+// Callable functions live in africa-south1 (same as the mobile app).
 const functions = getFunctions(app, 'africa-south1');
 // Talk to the local emulator suite only when the page itself is served
 // locally (Hosting emulator / localhost); production never matches.
 const isLocalHost = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
 if (window.USE_EMULATORS || (isLocalHost && window.location.port === '5000')) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
   connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
 
 const $ = (id) => document.getElementById(id);
-const fn = (name) => httpsCallable(functions, name);
+const DAY_MS = 86400000;
+const USERS_LIMIT = 1000;
+const PAYMENTS_LIMIT = 50;
+const AUDIT_PAGE_SIZE = 50;
+
+// Timestamps may be Firestore Timestamps (trial fields) or epoch-ms
+// numbers (everything else). Normalize to ms for display/comparison.
+function ms(v) {
+  if (v == null) return null;
+  if (typeof v === 'object' && typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v?.toDate === 'function') return v.toDate().getTime();
+  return typeof v === 'number' ? v : null;
+}
+function ts(msValue) { return Timestamp.fromMillis(msValue); }
+
+function nowMs() { return Date.now(); }
 
 // ------------------------------------------------------------------ utils
 let toastTimer;
@@ -46,14 +87,16 @@ function toast(message, isError = false) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
 }
 
-function fmtDate(ms) {
-  if (!ms) return '—';
-  const d = new Date(ms);
+function fmtDate(msVal) {
+  const t = ms(msVal);
+  if (!t) return '—';
+  const d = new Date(t);
   return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
-function fmtDateTime(ms) {
-  if (!ms) return '—';
-  const d = new Date(ms);
+function fmtDateTime(msVal) {
+  const t = ms(msVal);
+  if (!t) return '—';
+  const d = new Date(t);
   return d.toLocaleString(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   });
@@ -64,29 +107,663 @@ function fmtMoney(amount, currency) {
 function chip(text, cls) {
   return `<span class="chip ${cls}">${text}</span>`;
 }
-function daysLeft(endMs) {
-  return Math.max(0, Math.ceil((endMs - Date.now()) / 86400000));
+function daysLeft(endVal) {
+  const end = ms(endVal);
+  if (end == null) return null;
+  return Math.max(0, Math.ceil((end - Date.now()) / DAY_MS));
 }
 
-/** Wraps a callable with error decoding + busy handling. */
-async function call(name, input, { silent = false } = {}) {
-  try {
-    const result = await fn(name)(input ?? {});
-    return result.data;
-  } catch (error) {
-    const detail = error?.details?.code ?? error?.code ?? 'unknown';
-    const message = error?.message ?? 'Request failed';
-    console.error('[call]', name, error);
-    window.__lastCallError = { name, code: error?.code, msg: message, details: error?.details, stack: String(error?.stack ?? '').slice(0, 300) };
-    if (!silent) toast(`${message}`, true);
-    const wrapped = new Error(message);
-    wrapped.detailCode = String(detail);
-    throw wrapped;
-  }
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
 }
 
 function confirmDialog(text) {
   return window.confirm(text);
+}
+
+// ------------------------------------------------------------------ audit
+// Every privileged action appends an audit entry, same shape the Cloud
+// Functions used to write. actorUid must equal the caller (rules enforce).
+async function audit(action, targetUid, target, details = {}) {
+  const user = auth.currentUser;
+  await setDoc(doc(collection(db, 'audit_log')), {
+    at: nowMs(),
+    actorUid: user?.uid ?? null,
+    actorEmail: user?.email ?? null,
+    action,
+    targetUid: targetUid ?? null,
+    target: String(target ?? ''),
+    details,
+    ip: null,
+  });
+}
+
+function actorUid() { return auth.currentUser?.uid ?? 'unknown'; }
+
+// ------------------------------------------------------------------ data API
+// Same call(name, input) contract the UI was built against, implemented
+// directly on Firestore. Shapes mirror the old callable responses.
+
+async function call(name, input = {}, { silent = false } = {}) {
+  try {
+    return await dispatch(name, input ?? {});
+  } catch (error) {
+    console.error('[call]', name, error);
+    window.__lastCallError = { name, code: error?.code, msg: error?.message };
+    if (!silent) toast(error?.message ?? 'Request failed', true);
+    throw error;
+  }
+}
+
+async function dispatch(name, input) {
+  switch (name) {
+    case 'getOverview': return apiOverview();
+    case 'listUsers': return apiListUsers(input);
+    case 'getUser': return apiGetUser(input);
+    case 'blockUser': return apiBlockUser(input);
+    case 'unblockUser': return apiUnblockUser(input);
+    case 'updateUser': return apiUpdateUser(input);
+    case 'deleteUser': return apiDeleteUser(input);
+    case 'approveDeviceChange': return apiApproveDeviceChange(input);
+    case 'rejectDeviceChange': return apiRejectDeviceChange(input);
+    case 'unbindDevice': return apiUnbindDevice(input);
+    case 'approveAccess': return apiApproveAccess(input);
+    case 'revokeAccess': return apiRevokeAccess(input);
+    case 'extendTrial': return apiExtendTrial(input);
+    case 'assignPlan': return apiAssignPlan(input);
+    case 'setPaymentStatus': return apiSetPaymentStatus(input);
+    case 'listPlans': return apiListPlans();
+    case 'savePlan': return apiSavePlan(input);
+    case 'deletePlan': return apiDeletePlan(input);
+    case 'listAuditLog': return apiListAuditLog(input);
+    case 'listPaymentRequests': return apiListPaymentRequests(input);
+    case 'approvePaymentRequest': return apiApprovePaymentRequest(input);
+    case 'rejectPaymentRequest': return apiRejectPaymentRequest(input);
+    case 'getPaymentConfig': return apiGetPaymentConfig();
+    case 'savePaymentConfig': return apiSavePaymentConfig(input);
+    case 'resetUserPassword': return apiResetUserPassword(input);
+    default:
+      throw new Error(`Unknown action ${name}`);
+  }
+}
+
+// ------------------------------------------------------------------ reads
+
+async function apiOverview() {
+  const [usersSnap, paymentsSnap] = await Promise.all([
+    getDocs(collection(db, 'users')),
+    getDocs(query(collection(db, 'payments'), orderBy('createdAt', 'desc'), limit(500))),
+  ]);
+  const now = nowMs();
+  const weekAgo = now - 7 * DAY_MS;
+  let blocked = 0, trial = 0, active = 0, expired = 0, pendingDevice = 0, newSignups7d = 0;
+
+  for (const d of usersSnap.docs) {
+    const u = d.data();
+    if ((u.createdAt ?? 0) >= weekAgo) newSignups7d++;
+    if (u.status === 'blocked') { blocked++; continue; }
+    if (u.pendingDevice) pendingDevice++;
+    const approved = u.access?.approved === true && u.access?.revoked !== true;
+    const sub = u.subscription;
+    const subPaid = sub != null && sub.paymentStatus === 'paid' && now < (ms(sub.endAt) ?? 0);
+    const trialEnd = ms(u.trialEndAt) ?? 0;
+    if (approved || subPaid) active++;
+    else if (now < trialEnd) trial++;
+    else expired++;
+  }
+
+  // Revenue: one entry per assignment (avoid double counting status edits).
+  const collected = new Map();
+  const pendingAmount = new Map();
+  let currency = 'ETB';
+  for (const d of paymentsSnap.docs) {
+    const p = d.data();
+    if (p.kind !== 'assignment') continue;
+    currency = p.currency ?? currency;
+    if (p.status === 'paid') collected.set(p.uid, p.amount);
+    else if (p.status === 'pending') pendingAmount.set(p.uid, p.amount);
+  }
+  const sumMap = (m) => [...m.values()].reduce((a, b) => a + b, 0);
+  return {
+    totalUsers: usersSnap.size,
+    blocked, trial, active, expired, pendingDevice, newSignups7d,
+    revenue: {
+      collected: sumMap(collected),
+      pending: sumMap(pendingAmount),
+      currency,
+      activeSubscriptions: collected.size,
+    },
+  };
+}
+
+function summarizeUser(user) {
+  const trialEnd = ms(user.trialEndAt) ?? 0;
+  return {
+    uid: user.uid,
+    fullName: user.fullName ?? '',
+    phone: user.phone ?? '',
+    address: user.address ?? '',
+    status: user.status,
+    role: user.role,
+    createdAt: user.createdAt,
+    lastLoginAt: user.lastLoginAt ?? null,
+    trialEndAt: trialEnd,
+    subscription: user.subscription ?? null,
+    accessApproved: user.access?.approved === true && user.access?.revoked !== true,
+    accessRevoked: user.access?.revoked === true,
+    blocked: user.status === 'blocked',
+    device: user.device
+      ? { id: user.device.id, model: user.device.model, platform: user.device.platform, registeredAt: user.device.registeredAt }
+      : null,
+    pendingDevice: user.pendingDevice
+      ? { id: user.pendingDevice.id, model: user.pendingDevice.model, platform: user.pendingDevice.platform, requestedAt: user.pendingDevice.requestedAt }
+      : null,
+  };
+}
+
+async function apiListUsers({ search, filter = 'all' } = {}) {
+  const snap = await getDocs(
+    query(collection(db, 'users'), orderBy('createdAt', 'desc'), limit(USERS_LIMIT)),
+  );
+  const now = nowMs();
+  let users = snap.docs.map((d) => summarizeUser(d.data()));
+
+  const s = (search ?? '').trim().toLowerCase();
+  if (s) {
+    users = users.filter((u) =>
+      u.fullName.toLowerCase().includes(s) ||
+      u.phone.includes(s) ||
+      u.address.toLowerCase().includes(s) ||
+      u.uid === search);
+  }
+
+  switch (filter) {
+    case 'blocked':
+      users = users.filter((u) => u.blocked); break;
+    case 'trial':
+      users = users.filter((u) => !u.blocked && now < u.trialEndAt && u.subscription === null); break;
+    case 'expired':
+      users = users.filter((u) =>
+        !u.blocked && now >= u.trialEndAt && !u.accessApproved &&
+        (u.subscription === null || ms(u.subscription.endAt) <= now || u.subscription.paymentStatus !== 'paid')); break;
+    case 'active':
+      users = users.filter((u) => !u.blocked && isEntitled(u, now)); break;
+    case 'unapproved':
+      users = users.filter((u) => !u.blocked && !u.accessApproved && now >= u.trialEndAt); break;
+    case 'pending_device':
+      users = users.filter((u) => u.pendingDevice !== null); break;
+  }
+  return { users, cursor: null };
+}
+
+function isEntitled(u, now) {
+  if (u.accessApproved) return true;
+  const sub = u.subscription;
+  return sub != null && sub.paymentStatus === 'paid' && now < (ms(sub.endAt) ?? 0);
+}
+
+async function apiGetUser({ uid }) {
+  const [userSnap, paymentsSnap] = await Promise.all([
+    getDoc(doc(db, 'users', uid)),
+    getDocs(query(
+      collection(db, 'payments'),
+      where('uid', '==', uid),
+      orderBy('createdAt', 'desc'),
+      limit(PAYMENTS_LIMIT),
+    )),
+  ]);
+  if (!userSnap.exists()) throw new Error('User not found');
+  const user = userSnap.data();
+  const summary = summarizeUser(user);
+  const trialEnd = ms(user.trialEndAt) ?? 0;
+  return {
+    user: {
+      ...summary,
+      authEmail: user.authEmail ?? '',
+      trialStartAt: ms(user.trialStartAt) ?? trialEnd,
+      trialEndAt: trialEnd,
+      access: user.access ?? null,
+      mustChangePassword: user.mustChangePassword === true,
+      blockReason: user.blockReason ?? null,
+      blockedAt: user.blockedAt ?? null,
+      blockedBy: user.blockedBy ?? null,
+    },
+    payments: paymentsSnap.docs.map((d) => d.data()),
+  };
+}
+
+async function apiListAuditLog({ action, limit: lim = AUDIT_PAGE_SIZE } = {}) {
+  let q = query(collection(db, 'audit_log'), orderBy('at', 'desc'), limit(lim));
+  if (action) q = query(collection(db, 'audit_log'), where('action', '==', action), orderBy('at', 'desc'), limit(lim));
+  const snap = await getDocs(q);
+  return {
+    entries: snap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    cursor: null,
+  };
+}
+
+// ------------------------------------------------------------------ account control
+
+async function requireUserDoc(uid) {
+  const snap = await getDoc(doc(db, 'users', uid));
+  if (!snap.exists()) throw new Error('User not found');
+  return { id: snap.id, ref: snap.ref, ...snap.data() };
+}
+
+async function apiBlockUser({ uid, reason = '' }) {
+  const user = await requireUserDoc(uid);
+  const now = nowMs();
+  await updateDoc(user.ref, {
+    status: 'blocked', blockedAt: now, blockedBy: actorUid(),
+    blockReason: reason, updatedAt: now,
+  });
+  await audit('user_blocked', uid, user.fullName, { reason });
+  return { ok: true };
+}
+
+async function apiUnblockUser({ uid }) {
+  const user = await requireUserDoc(uid);
+  const now = nowMs();
+  await updateDoc(user.ref, {
+    status: 'active', blockedAt: null, blockedBy: null,
+    blockReason: null, updatedAt: now,
+  });
+  await audit('user_unblocked', uid, user.fullName, {});
+  return { ok: true };
+}
+
+async function apiUpdateUser({ uid, fullName, address }) {
+  const user = await requireUserDoc(uid);
+  const patch = {};
+  if (fullName !== undefined) patch.fullName = fullName;
+  if (address !== undefined) patch.address = address;
+  if (Object.keys(patch).length === 0) throw new Error('Nothing to update.');
+  patch.updatedAt = nowMs();
+  await updateDoc(user.ref, patch);
+  await audit('user_updated', uid, user.fullName, { fields: Object.keys(patch).filter((k) => k !== 'updatedAt') });
+  return { ok: true };
+}
+
+// Password reset needs the Admin SDK (updateUser + revokeRefreshTokens +
+// device-secret rotation), so it goes through the resetUserPassword
+// callable — which requires the same `admin` custom claim this dashboard
+// already enforces. With no custom password it assigns the temporary
+// default and forces a change at next login.
+async function apiResetUserPassword({ uid }) {
+  const user = await requireUserDoc(uid);
+  const reset = httpsCallable(functions, 'resetUserPassword');
+  const result = await reset({ uid });
+  await audit('password_reset', uid, user.fullName, { via: 'callable', forcedChange: true });
+  return { ok: true, temporaryPassword: result.data?.temporaryPassword ?? null };
+}
+
+async function apiDeleteUser({ uid }) {
+  if (uid === actorUid()) throw new Error('You cannot delete your own account.');
+  const user = await requireUserDoc(uid);
+  const deviceId = user.device?.id ?? null;
+  const batch = writeBatch(db);
+  batch.delete(user.ref);
+  if (deviceId) {
+    batch.update(doc(db, 'devices', deviceId), {
+      status: 'released', releasedAt: nowMs(), releasedBy: actorUid(),
+    });
+  }
+  await batch.commit();
+  // The Firebase Auth account itself cannot be deleted from a browser;
+  // run functions/scripts/admin-user.mjs delete-user <uid> for full cleanup.
+  await audit('user_deleted', uid, user.fullName, { deviceId, authCleanup: 'pending-script' });
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------ device control
+
+async function apiApproveDeviceChange({ uid, deviceId }) {
+  const user = await requireUserDoc(uid);
+  if (user.pendingDevice?.id !== deviceId) throw new Error('Pending device request not found');
+  const now = nowMs();
+  const oldDeviceId = user.device?.id ?? null;
+  const pending = user.pendingDevice;
+  const batch = writeBatch(db);
+  batch.update(user.ref, {
+    device: { ...pending, registeredAt: now },
+    pendingDevice: null,
+    updatedAt: now,
+  });
+  batch.set(doc(db, 'devices', deviceId), {
+    id: deviceId,
+    uid,
+    model: pending?.model ?? '',
+    platform: pending?.platform ?? '',
+    osVersion: pending?.osVersion ?? '',
+    appVersion: pending?.appVersion ?? '',
+    registeredAt: now,
+    status: 'active',
+    releasedAt: null,
+    releasedBy: null,
+  });
+  if (oldDeviceId && oldDeviceId !== deviceId) {
+    batch.update(doc(db, 'devices', oldDeviceId), {
+      status: 'released', releasedAt: now, releasedBy: actorUid(),
+    });
+  }
+  await batch.commit();
+  await audit('device_change_approved', uid, user.fullName, { from: oldDeviceId, to: deviceId });
+  return { ok: true };
+}
+
+async function apiRejectDeviceChange({ uid, deviceId }) {
+  const user = await requireUserDoc(uid);
+  if (user.pendingDevice?.id !== deviceId) throw new Error('Pending device request not found');
+  await updateDoc(user.ref, { pendingDevice: null, updatedAt: nowMs() });
+  await audit('device_change_rejected', uid, user.fullName, { deviceId });
+  return { ok: true };
+}
+
+async function apiUnbindDevice({ uid }) {
+  const user = await requireUserDoc(uid);
+  const deviceId = user.device?.id ?? null;
+  const batch = writeBatch(db);
+  batch.update(user.ref, { device: null, pendingDevice: null, updatedAt: nowMs() });
+  if (deviceId) {
+    batch.update(doc(db, 'devices', deviceId), {
+      status: 'released', releasedAt: nowMs(), releasedBy: actorUid(),
+    });
+  }
+  await batch.commit();
+  await audit('device_unbound', uid, user.fullName, { deviceId });
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------ access & subscription
+
+async function apiApproveAccess({ uid, days = null }) {
+  const user = await requireUserDoc(uid);
+  const now = nowMs();
+  const access = user.access ?? {};
+  let approvedUntil = null;
+  if (days !== null && days !== undefined) {
+    const base = Math.max(now, ms(access.approvedUntil) ?? now);
+    approvedUntil = base + days * DAY_MS;
+  }
+  await updateDoc(user.ref, {
+    access: {
+      approved: true,
+      approvedAt: now,
+      approvedBy: actorUid(),
+      approvedUntil,
+      revoked: false,
+      revokedAt: null,
+      revokedBy: null,
+      revokedReason: null,
+    },
+    updatedAt: now,
+  });
+  await audit('access_approved', uid, user.fullName, { days, approvedUntil });
+  return { ok: true };
+}
+
+async function apiRevokeAccess({ uid, reason = '' }) {
+  const user = await requireUserDoc(uid);
+  const now = nowMs();
+  const access = user.access ?? {};
+  await updateDoc(user.ref, {
+    access: {
+      ...access,
+      approved: false,
+      revoked: true,
+      revokedAt: now,
+      revokedBy: actorUid(),
+      revokedReason: reason,
+    },
+    updatedAt: now,
+  });
+  await audit('access_revoked', uid, user.fullName, { reason });
+  return { ok: true };
+}
+
+async function apiExtendTrial({ uid, days }) {
+  const user = await requireUserDoc(uid);
+  const now = nowMs();
+  const currentEnd = ms(user.trialEndAt) ?? now;
+  const newEnd = Math.max(now, currentEnd) + days * DAY_MS;
+  // trialEndAt is a Firestore Timestamp so rules can pin it to request.time.
+  await updateDoc(user.ref, { trialEndAt: ts(newEnd), updatedAt: now });
+  await audit('trial_extended', uid, user.fullName, { days, newEnd });
+  return { ok: true, trialEndAt: newEnd };
+}
+
+async function apiAssignPlan({ uid, planId }) {
+  const [user, planSnap] = await Promise.all([
+    requireUserDoc(uid),
+    getDoc(doc(db, 'plans', planId)),
+  ]);
+  if (!planSnap.exists()) throw new Error('Plan not found');
+  const plan = planSnap.data();
+  if (!plan.active) throw new Error('This plan is inactive.');
+  const now = nowMs();
+  const endAt = now + plan.durationDays * DAY_MS;
+  const subscription = {
+    planId,
+    planName: plan.name,
+    durationDays: plan.durationDays,
+    amount: plan.amount,
+    currency: plan.currency ?? 'ETB',
+    paymentStatus: 'pending',
+    startAt: now,
+    endAt,
+    assignedAt: now,
+    assignedBy: actorUid(),
+    paidAt: null,
+  };
+  const payment = {
+    uid,
+    userName: user.fullName,
+    planId,
+    planName: plan.name,
+    amount: plan.amount,
+    currency: plan.currency ?? 'ETB',
+    status: 'pending',
+    periodStart: now,
+    periodEnd: endAt,
+    kind: 'assignment',
+    previousStatus: null,
+    note: '',
+    createdAt: now,
+    createdBy: actorUid(),
+  };
+  const batch = writeBatch(db);
+  batch.update(user.ref, { subscription, updatedAt: now });
+  batch.set(doc(collection(db, 'payments')), payment);
+  await batch.commit();
+  await audit('plan_assigned', uid, user.fullName, { planId, planName: plan.name, endAt });
+  return { ok: true, subscription };
+}
+
+async function apiSetPaymentStatus({ uid, status, note = '' }) {
+  if (!['paid', 'unpaid', 'pending'].includes(status)) {
+    throw new Error('status must be paid, unpaid or pending.');
+  }
+  const user = await requireUserDoc(uid);
+  if (!user.subscription) throw new Error('This user has no subscription assigned.');
+  const now = nowMs();
+  const previousStatus = user.subscription.paymentStatus;
+  const payment = {
+    uid,
+    userName: user.fullName,
+    planId: user.subscription.planId,
+    planName: user.subscription.planName,
+    amount: user.subscription.amount,
+    currency: user.subscription.currency,
+    status,
+    periodStart: user.subscription.startAt,
+    periodEnd: user.subscription.endAt,
+    kind: 'status_change',
+    previousStatus,
+    note,
+    createdAt: now,
+    createdBy: actorUid(),
+  };
+  const batch = writeBatch(db);
+  batch.update(user.ref, {
+    'subscription.paymentStatus': status,
+    'subscription.paidAt': status === 'paid' ? now : null,
+    updatedAt: now,
+  });
+  batch.set(doc(collection(db, 'payments')), payment);
+  await batch.commit();
+  await audit('payment_status_changed', uid, user.fullName, {
+    from: previousStatus, to: status, planId: user.subscription.planId,
+  });
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------ plans
+
+async function apiListPlans() {
+  const snap = await getDocs(query(collection(db, 'plans'), orderBy('createdAt', 'asc')));
+  return { plans: snap.docs.map((d) => ({ id: d.id, ...d.data() })) };
+}
+
+async function apiSavePlan({ planId, name, description = '', durationDays, amount, currency = 'ETB', active = true }) {
+  const now = nowMs();
+  const data = { name, description, durationDays, amount, currency, active, updatedAt: now };
+  let id = planId;
+  if (!id) {
+    id = doc(collection(db, 'plans')).id;
+    await setDoc(doc(db, 'plans', id), { ...data, createdAt: now });
+  } else {
+    const ref = doc(db, 'plans', id);
+    const existing = await getDoc(ref);
+    if (!existing.exists()) throw new Error('Plan not found');
+    await updateDoc(ref, data);
+  }
+  await audit('plan_saved', null, name, { planId: id, durationDays, amount, active });
+  return { planId: id };
+}
+
+async function apiDeletePlan({ planId }) {
+  const ref = doc(db, 'plans', planId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Plan not found');
+  // Plans referenced by subscriptions are archived, not hard-deleted.
+  await updateDoc(ref, { active: false, updatedAt: nowMs(), deleted: true });
+  await audit('plan_deleted', null, snap.data().name, { planId });
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------ payments
+// Direct bank/Telebirr payments submitted by customers from the app.
+// The doc id is a hash of method+reference so duplicates are impossible;
+// approval here is the ONLY path that activates a subscription.
+
+const PAYMENT_METHOD_IDS = ['cbe', 'telebirr', 'abyssinia', 'apollo'];
+
+async function apiListPaymentRequests({ limit: lim = 500 } = {}) {
+  const snap = await getDocs(query(
+    collection(db, 'payment_requests'),
+    orderBy('createdAt', 'desc'),
+    limit(lim),
+  ));
+  return { requests: snap.docs.map((d) => ({ id: d.id, ...d.data() })) };
+}
+
+async function apiApprovePaymentRequest({ id, note = '' }) {
+  const ref = doc(db, 'payment_requests', id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Payment request not found');
+  const request = snap.data();
+  if (request.status !== 'pending') throw new Error('This payment was already reviewed.');
+
+  const [user, planSnap] = await Promise.all([
+    requireUserDoc(request.uid),
+    getDoc(doc(db, 'plans', request.planId)),
+  ]);
+  if (!planSnap.exists()) throw new Error('Plan not found');
+  const plan = planSnap.data();
+  if (!plan.active) throw new Error('This plan is inactive.');
+
+  const now = nowMs();
+  // Renewals stack: extend from the later of now / current paid period end.
+  const currentSub = user.subscription;
+  const currentEnd = currentSub?.paymentStatus === 'paid' ? (ms(currentSub.endAt) ?? 0) : 0;
+  const endAt = Math.max(now, currentEnd) + plan.durationDays * DAY_MS;
+  const subscription = {
+    planId: planSnap.id,
+    planName: plan.name,
+    durationDays: plan.durationDays,
+    amount: plan.amount,
+    currency: plan.currency ?? 'ETB',
+    paymentStatus: 'paid',
+    startAt: now,
+    endAt,
+    assignedAt: now,
+    assignedBy: actorUid(),
+    paidAt: now,
+  };
+  const batch = writeBatch(db);
+  batch.update(ref, {
+    status: 'approved',
+    reviewedAt: now,
+    reviewedBy: actorUid(),
+    reviewNote: note,
+    subscriptionEndAt: endAt,
+  });
+  batch.update(user.ref, { subscription, updatedAt: now });
+  await batch.commit();
+  await audit('payment_approved', request.uid, user.fullName, {
+    planId: planSnap.id, planName: plan.name, endAt,
+    method: request.method, reference: request.reference,
+    amountPaid: request.amountPaid, note,
+  });
+  return { ok: true, endAt };
+}
+
+async function apiRejectPaymentRequest({ id, reason = '' }) {
+  const ref = doc(db, 'payment_requests', id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Payment request not found');
+  const request = snap.data();
+  if (request.status !== 'pending') throw new Error('This payment was already reviewed.');
+  const now = nowMs();
+  await updateDoc(ref, {
+    status: 'rejected',
+    reviewedAt: now,
+    reviewedBy: actorUid(),
+    reviewNote: reason,
+  });
+  await audit('payment_rejected', request.uid, request.userName ?? request.uid, {
+    method: request.method, reference: request.reference, reason,
+  });
+  return { ok: true };
+}
+
+async function apiGetPaymentConfig() {
+  const snap = await getDoc(doc(db, 'config', 'payment_methods'));
+  const data = snap.exists() ? snap.data() : null;
+  return { methods: data?.methods ?? [] };
+}
+
+async function apiSavePaymentConfig({ methods }) {
+  if (!Array.isArray(methods)) throw new Error('Invalid methods payload.');
+  const cleaned = [];
+  for (const m of methods) {
+    if (!PAYMENT_METHOD_IDS.includes(m?.id)) throw new Error(`Unknown method id: ${m?.id}`);
+    cleaned.push({
+      id: m.id,
+      name: String(m.name ?? '').slice(0, 80),
+      account: String(m.account ?? '').slice(0, 80),
+      note: String(m.note ?? '').slice(0, 200),
+    });
+  }
+  await setDoc(doc(db, 'config', 'payment_methods'), {
+    methods: cleaned,
+    updatedAt: nowMs(),
+    updatedBy: actorUid(),
+  });
+  await audit('user_updated', null, 'payment_methods', { count: cleaned.length });
+  return { ok: true };
 }
 
 // ------------------------------------------------------------------ auth
@@ -123,6 +800,7 @@ function showApp() {
   loadOverview();
   loadUsers();
   loadPlans();
+  loadPayments();
   loadAudit();
 }
 
@@ -220,7 +898,8 @@ function userStatusChip(user) {
   if (user.pendingDevice) return chip('Device pending', 'warn');
   if (user.accessApproved) return chip('Approved', 'ok');
   const sub = user.subscription;
-  if (sub && sub.paymentStatus === 'paid' && now < sub.endAt) {
+  const subEnd = ms(sub?.endAt);
+  if (sub && sub.paymentStatus === 'paid' && subEnd != null && now < subEnd) {
     return chip(`Plan · ${daysLeft(sub.endAt)}d`, 'ok');
   }
   if (now < user.trialEndAt) return chip(`Trial · ${daysLeft(user.trialEndAt)}d`, 'warn');
@@ -257,12 +936,6 @@ function renderUsers() {
     .join('');
 }
 
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
-}
-
 $('user-search').addEventListener('input', debounce(loadUsers, 350));
 $('user-filter').addEventListener('change', loadUsers);
 $('user-refresh').addEventListener('click', () => { loadUsers(); loadOverview(); });
@@ -284,7 +957,8 @@ const ALL_ACTIONS = [
   'user_updated', 'user_deleted', 'device_change_approved', 'device_change_rejected',
   'device_unbound', 'access_approved', 'access_revoked', 'trial_extended',
   'plan_assigned', 'payment_status_changed', 'plan_saved', 'plan_deleted',
-  'profile_updated', 'unregistered_account_deleted',
+  'profile_updated', 'payment_submitted', 'payment_approved',
+  'payment_rejected', 'unregistered_account_deleted',
 ];
 
 document.addEventListener('click', async (event) => {
@@ -309,6 +983,7 @@ async function openUser(uid) {
 function renderUserDetail(user, payments) {
   const now = Date.now();
   const sub = user.subscription;
+  const subEnd = ms(sub?.endAt);
   const subHtml = sub
     ? `<dl class="kv">
         <dt>Plan</dt><dd>${escapeHtml(sub.planName)} (${fmtMoney(sub.amount, sub.currency)})</dd>
@@ -317,7 +992,7 @@ function renderUserDetail(user, payments) {
        </dl>`
     : '<p class="muted">No plan assigned.</p>';
 
-  const trialLeft = Math.max(0, Math.ceil((user.trialEndAt - now) / 86400000));
+  const trialLeft = Math.max(0, Math.ceil(((ms(user.trialEndAt) ?? 0) - now) / DAY_MS));
   const deviceHtml = user.device
     ? `<dl class="kv">
         <dt>Device</dt><dd>${escapeHtml(user.device.model)} (${escapeHtml(user.device.platform)})</dd>
@@ -349,7 +1024,7 @@ function renderUserDetail(user, payments) {
     <h3>${escapeHtml(user.fullName)} <span class="muted">${escapeHtml(user.phone)}</span></h3>
     <dl class="kv">
       <dt>Address</dt><dd>${escapeHtml(user.address)}</dd>
-      <dt>Status</dt><dd>${user.blocked ? chip('Blocked', 'err') : chip('Active', 'ok')}</dd>
+      <dt>Status</dt><dd>${user.blocked ? chip('Blocked', 'err') : chip('Active', 'ok')}${user.mustChangePassword ? ' ' + chip('Must change password', 'warn') : ''}</dd>
       <dt>Role</dt><dd>${user.role}</dd>
       <dt>Registered</dt><dd>${fmtDateTime(user.createdAt)}</dd>
       <dt>Last login</dt><dd>${fmtDateTime(user.lastLoginAt)}</dd>
@@ -417,7 +1092,7 @@ async function onUserAction(event) {
   try {
     switch (act) {
       case 'block':
-        if (!confirmDialog('Block this account? They will be signed out and locked out immediately.')) return;
+        if (!confirmDialog('Block this account? They will be signed out and locked out on their next access check.')) return;
         await call('blockUser', { uid, reason: 'Blocked from dashboard' });
         toast('User blocked');
         break;
@@ -426,11 +1101,16 @@ async function onUserAction(event) {
         toast('User unblocked');
         break;
       case 'reset-password': {
-        const newPassword = window.prompt('New password (min 8 characters):');
-        if (!newPassword) return;
-        if (newPassword.length < 8) return toast('Password must be at least 8 characters.', true);
-        await call('resetUserPassword', { uid, newPassword });
-        toast('Password updated');
+        if (!confirmDialog(
+          'Reset this user\'s password to the temporary default?\n' +
+          'All sessions are revoked, biometrics are disabled, and the user ' +
+          'must set a new password at next login.',
+        )) return;
+        const result = await call('resetUserPassword', { uid });
+        const temp = result?.temporaryPassword;
+        toast(temp
+          ? `Password reset. Temporary password: ${temp} — share it securely, it is shown only now.`
+          : 'Password reset.');
         break;
       }
       case 'edit': {
@@ -443,9 +1123,9 @@ async function onUserAction(event) {
         break;
       }
       case 'delete':
-        if (!confirmDialog('Delete this user permanently? Their device binding is released and the auth account is removed.')) return;
+        if (!confirmDialog('Delete this user profile? The sign-in account must also be removed with the admin script.')) return;
         await call('deleteUser', { uid });
-        toast('User deleted');
+        toast('User profile deleted (auth cleanup via script pending)');
         userDialog.close();
         break;
       case 'approve-device':
@@ -468,7 +1148,7 @@ async function onUserAction(event) {
         toast('Access approved for 30 days');
         break;
       case 'revoke-access':
-        if (!confirmDialog('Revoke access? The user loses approved access immediately.')) return;
+        if (!confirmDialog('Revoke access? The user loses approved access on their next access check.')) return;
         await call('revokeAccess', { uid, reason: 'Revoked from dashboard' });
         toast('Access revoked');
         break;
@@ -602,39 +1282,27 @@ $('plan-form').addEventListener('submit', async (event) => {
 });
 
 // ------------------------------------------------------------------ audit log
-let auditCursor = null;
-
-async function loadAudit(reset = true) {
+async function loadAudit() {
   const tbody = $('audit-body');
-  if (reset) {
-    auditCursor = null;
-    tbody.innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
-  }
+  tbody.innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
   try {
     const data = await call('listAuditLog', {
-      startAfter: auditCursor ?? undefined,
       action: $('audit-action').value || undefined,
       limit: 50,
     });
-    if (reset) tbody.innerHTML = '';
-    if (data.entries.length === 0 && reset) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">No entries.</td></tr>';
-    }
-    tbody.insertAdjacentHTML(
-      'beforeend',
-      data.entries
-        .map((e) => `
-          <tr>
-            <td>${fmtDateTime(e.at)}</td>
-            <td>${escapeHtml(e.actorEmail ?? e.actorUid ?? 'system')}</td>
-            <td>${chip(prettyAction(e.action), 'plain')}</td>
-            <td>${escapeHtml(e.target)}</td>
-            <td class="muted" style="white-space:normal">${escapeHtml(JSON.stringify(e.details ?? {}))}</td>
-          </tr>`)
-        .join(''),
-    );
-    auditCursor = data.cursor;
-    $('audit-more').classList.toggle('hidden', !data.cursor);
+    tbody.innerHTML = data.entries.length === 0
+      ? '<tr><td colspan="5" class="muted">No entries.</td></tr>'
+      : data.entries
+          .map((e) => `
+            <tr>
+              <td>${fmtDateTime(e.at)}</td>
+              <td>${escapeHtml(e.actorEmail ?? e.actorUid ?? 'system')}</td>
+              <td>${chip(prettyAction(e.action), 'plain')}</td>
+              <td>${escapeHtml(e.target)}</td>
+              <td class="muted" style="white-space:normal">${escapeHtml(JSON.stringify(e.details ?? {}))}</td>
+            </tr>`)
+          .join('');
+    $('audit-more').classList.add('hidden');
   } catch { /* toast already shown */ }
 }
 
@@ -642,8 +1310,7 @@ function prettyAction(action) {
   return String(action ?? '').replaceAll('_', ' ');
 }
 
-$('audit-refresh').addEventListener('click', () => loadAudit(true));
-$('audit-more').addEventListener('click', () => loadAudit(false));
+$('audit-refresh').addEventListener('click', () => loadAudit());
 
 // Populate the action filter.
 (function populateAuditActions() {
@@ -654,5 +1321,198 @@ $('audit-more').addEventListener('click', () => loadAudit(false));
     option.textContent = prettyAction(action);
     select.appendChild(option);
   }
-  select.addEventListener('change', () => loadAudit(true));
+  select.addEventListener('change', () => loadAudit());
 })();
+
+// ------------------------------------------------------------------ payments UI
+let paymentsCache = [];
+let currentPayment = null;
+const paymentDialog = $('payment-dialog');
+
+async function loadPayments() {
+  const tbody = $('payments-body');
+  tbody.innerHTML = '<tr><td colspan="8" class="muted">Loading…</td></tr>';
+  try {
+    const { requests } = await call('listPaymentRequests', {}, { silent: true });
+    paymentsCache = requests;
+    renderPaymentStats(requests);
+    renderPayments();
+  } catch {
+    tbody.innerHTML = '<tr><td colspan="8" class="muted">Could not load payments.</td></tr>';
+  }
+}
+
+function renderPaymentStats(requests) {
+  const now = Date.now();
+  let collected = 0, pendingSum = 0;
+  for (const p of requests) {
+    if (p.status === 'approved') collected += p.amountPaid ?? p.amount ?? 0;
+    else if (p.status === 'pending') pendingSum += p.amountPaid ?? p.amount ?? 0;
+  }
+  $('pay-collected').textContent = `${collected} ETB`;
+  $('pay-pending-sum').textContent = `${pendingSum} ETB`;
+  $('pay-count').textContent = String(requests.length);
+}
+
+function renderPayments() {
+  const filter = $('pay-filter').value;
+  const rows = paymentsCache.filter((p) => filter === 'all' || p.status === filter);
+  const tbody = $('payments-body');
+  if (rows.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" class="muted">No payments in this view.</td></tr>';
+    return;
+  }
+  const methodName = (id) => ({
+    cbe: 'CBE', telebirr: 'Telebirr', abyssinia: 'BoA', apollo: 'Apollo',
+  }[id] ?? id ?? '—');
+  tbody.innerHTML = rows
+    .map((p) => `
+      <tr data-pay-id="${p.id}">
+        <td>${fmtDateTime(p.createdAt)}</td>
+        <td>${escapeHtml(p.userName ?? '')}<br /><span class="muted">${escapeHtml(p.phone ?? '')}</span></td>
+        <td>${escapeHtml(p.planName)}</td>
+        <td>${fmtMoney(p.amount, p.currency)}${p.amountPaid != null && p.amountPaid !== p.amount ? `<br /><span class="muted">paid ${p.amountPaid}</span>` : ''}</td>
+        <td>${methodName(p.method)}</td>
+        <td><code>${escapeHtml(p.reference)}</code></td>
+        <td>${chip(p.status, p.status === 'approved' ? 'ok' : p.status === 'pending' ? 'warn' : 'err')}</td>
+        <td class="actions"><button class="btn small" data-open-payment="${p.id}">Review</button></td>
+      </tr>`)
+    .join('');
+}
+
+$('pay-filter').addEventListener('change', renderPayments);
+$('pay-refresh').addEventListener('click', loadPayments);
+
+$('payments-body').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-open-payment]');
+  if (btn) openPayment(btn.dataset.openPayment);
+});
+
+function openPayment(id) {
+  currentPayment = paymentsCache.find((p) => p.id === id) ?? null;
+  if (!currentPayment) return;
+  const p = currentPayment;
+  const receiptHtml = p.receipt
+    ? `<h3>Receipt</h3><img src="data:image/jpeg;base64,${escapeHtml(p.receipt)}" alt="receipt" style="max-width:100%;border:1px solid #ddd;border-radius:8px" />`
+    : '<p class="muted">No receipt attached.</p>';
+  const reviewHtml = p.status === 'pending'
+    ? `<div class="section">
+        <h3>Review</h3>
+        <label>Note / rejection reason
+          <input id="pay-review-note" maxlength="300" placeholder="Optional — shown to the customer on rejection" />
+        </label>
+        <div class="action-grid">
+          <button class="btn primary small" data-pay-act="approve">Approve &amp; activate</button>
+          <button class="btn danger small" data-pay-act="reject">Reject</button>
+        </div>
+       </div>`
+    : `<p class="muted">Reviewed ${fmtDateTime(p.reviewedAt)} by ${escapeHtml(p.reviewedBy ?? '?')}${p.reviewNote ? ` — ${escapeHtml(p.reviewNote)}` : ''}</p>
+       ${p.subscriptionEndAt ? `<p>Subscription active until <strong>${fmtDate(p.subscriptionEndAt)}</strong>.</p>` : ''}`;
+  $('payment-detail').innerHTML = `
+    <h3>Payment from ${escapeHtml(p.userName ?? '')} <span class="muted">${escapeHtml(p.phone ?? '')}</span></h3>
+    <dl class="kv">
+      <dt>Plan</dt><dd>${escapeHtml(p.planName)} — ${fmtMoney(p.amount, p.currency)}</dd>
+      <dt>Method</dt><dd>${escapeHtml(p.method)}</dd>
+      <dt>Reference</dt><dd><code>${escapeHtml(p.reference)}</code></dd>
+      <dt>Amount paid</dt><dd>${fmtMoney(p.amountPaid, p.currency)}</dd>
+      <dt>Paid at</dt><dd>${fmtDateTime(p.paidAt)}</dd>
+      <dt>Submitted</dt><dd>${fmtDateTime(p.createdAt)}</dd>
+      ${p.note ? `<dt>Note</dt><dd>${escapeHtml(p.note)}</dd>` : ''}
+      <dt>Status</dt><dd>${chip(p.status, p.status === 'approved' ? 'ok' : p.status === 'pending' ? 'warn' : 'err')}</dd>
+    </dl>
+    ${receiptHtml}
+    ${reviewHtml}
+  `;
+  paymentDialog.showModal();
+}
+
+$('payment-detail').addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-pay-act]');
+  if (!btn || !currentPayment) return;
+  const act = btn.dataset.payAct;
+  const note = $('pay-review-note')?.value ?? '';
+  try {
+    if (act === 'approve') {
+      if (!confirmDialog(`Approve ${fmtMoney(currentPayment.amountPaid, currentPayment.currency)} and activate ${currentPayment.planName}?`)) return;
+      await call('approvePaymentRequest', { id: currentPayment.id, note });
+      toast('Payment approved — subscription activated');
+    } else {
+      const reason = note.trim() || window.prompt('Rejection reason (shown to the customer):', '') ?? '';
+      if (act === 'reject' && reason === null) return;
+      await call('rejectPaymentRequest', { id: currentPayment.id, reason: String(reason) });
+      toast('Payment rejected');
+    }
+    paymentDialog.close();
+    await loadPayments();
+    loadOverview();
+    loadUsers();
+  } catch { /* toast already shown */ }
+});
+
+// CSV export of the currently filtered view.
+$('pay-export').addEventListener('click', () => {
+  const filter = $('pay-filter').value;
+  const rows = paymentsCache.filter((p) => filter === 'all' || p.status === filter);
+  const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+  const csv = [
+    ['submitted', 'user', 'phone', 'plan', 'amount', 'amount_paid', 'method', 'reference', 'paid_at', 'status', 'reviewed_at', 'review_note', 'subscription_end']
+      .join(','),
+    ...rows.map((p) => [
+      new Date(ms(p.createdAt) ?? 0).toISOString(),
+      p.userName, p.phone, p.planName, p.amount, p.amountPaid,
+      p.method, p.reference,
+      new Date(ms(p.paidAt) ?? 0).toISOString(),
+      p.status, p.reviewedAt ? new Date(p.reviewedAt).toISOString() : '',
+      p.reviewNote, p.subscriptionEndAt ? new Date(p.subscriptionEndAt).toISOString() : '',
+    ].map(esc).join(',')),
+  ].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `payments-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// ------------------------------------------------------- payment methods
+const methodsDialog = $('methods-dialog');
+
+$('pay-methods').addEventListener('click', async () => {
+  try {
+    const { methods } = await call('getPaymentConfig', {}, { silent: true });
+    const byId = Object.fromEntries((methods ?? []).map((m) => [m.id, m]));
+    $('methods-fields').innerHTML = PAYMENT_METHOD_IDS
+      .map((id) => {
+        const m = byId[id] ?? { name: id, account: '', note: '' };
+        return `
+        <fieldset style="border:1px solid #ddd;border-radius:8px;margin-bottom:12px;padding:10px">
+          <legend><strong>${escapeHtml(m.name || id)}</strong> <code>${id}</code></legend>
+          <label>Display name<input data-m="${id}" data-f="name" value="${escapeHtml(m.name)}" maxlength="80" /></label>
+          <label>Account / number<input data-m="${id}" data-f="account" value="${escapeHtml(m.account)}" maxlength="80" /></label>
+          <label>Note<input data-m="${id}" data-f="note" value="${escapeHtml(m.note)}" maxlength="200" /></label>
+        </fieldset>`;
+      })
+      .join('');
+    $('methods-error').classList.add('hidden');
+    methodsDialog.showModal();
+  } catch { /* toast already shown */ }
+});
+
+$('methods-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('methods-error').classList.add('hidden');
+  const methods = PAYMENT_METHOD_IDS.map((id) => ({
+    id,
+    name: document.querySelector(`[data-m="${id}"][data-f="name"]`)?.value ?? '',
+    account: document.querySelector(`[data-m="${id}"][data-f="account"]`)?.value ?? '',
+    note: document.querySelector(`[data-m="${id}"][data-f="note"]`)?.value ?? '',
+  }));
+  try {
+    await call('savePaymentConfig', { methods });
+    toast('Payment methods saved');
+    methodsDialog.close();
+  } catch (error) {
+    $('methods-error').textContent = error.message;
+    $('methods-error').classList.remove('hidden');
+  }
+});

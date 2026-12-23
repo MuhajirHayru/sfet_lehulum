@@ -33,6 +33,7 @@
         <button data-tab="overview" class="tab active">Overview</button>
         <button data-tab="users" class="tab">Users</button>
         <button data-tab="plans" class="tab">Plans</button>
+        <button data-tab="payments" class="tab">Payments</button>
         <button data-tab="audit" class="tab">Audit log</button>
       </nav>
       <button id="logout-btn" class="btn ghost small">Sign out</button>
@@ -108,6 +109,34 @@
         <p class="muted">Deleted plans are archived (kept for payment history) rather than removed.</p>
       </section>
 
+      <!-- PAYMENTS -->
+      <section id="tab-payments" class="tab-panel hidden">
+        <div class="toolbar">
+          <h2>Payments</h2>
+          <select id="pay-filter">
+            <option value="pending" selected>Pending</option>
+            <option value="all">All</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          <button id="pay-refresh" class="btn small">Refresh</button>
+          <button id="pay-export" class="btn small">Export CSV</button>
+          <button id="pay-methods" class="btn small">Payment methods</button>
+        </div>
+        <div class="cards-row">
+          <div class="card"><h3>Collected (approved)</h3><div class="rev-row"><strong id="pay-collected">–</strong></div></div>
+          <div class="card"><h3>Awaiting review</h3><div class="rev-row"><strong id="pay-pending-sum">–</strong></div></div>
+          <div class="card"><h3>Submitted</h3><div class="rev-row"><strong id="pay-count">–</strong></div></div>
+        </div>
+        <div class="table-wrap card">
+          <table id="payments-table">
+            <thead><tr><th>Submitted</th><th>User</th><th>Plan</th><th>Amount</th><th>Method</th><th>Reference</th><th>Status</th><th></th></tr></thead>
+            <tbody id="payments-body"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <p class="muted">Approving a payment activates the subscription immediately. Rejecting requires a reason the customer can see.</p>
+      </section>
+
       <!-- AUDIT -->
       <section id="tab-audit" class="tab-panel hidden">
         <div class="toolbar">
@@ -151,6 +180,25 @@
         <button type="submit" class="btn primary">Save plan</button>
       </div>
       <p id="plan-error" class="error hidden"></p>
+    </form>
+  </dialog>
+
+  <!-- ========================= PAYMENT REVIEW ========================= -->
+  <dialog id="payment-dialog" class="dialog">
+    <div id="payment-detail" class="dialog-body"></div>
+  </dialog>
+
+  <!-- ========================= PAYMENT METHODS ========================= -->
+  <dialog id="methods-dialog" class="dialog">
+    <form id="methods-form" class="dialog-body">
+      <h3>Payment methods</h3>
+      <p class="muted">Shown to customers after they pick a plan. Account numbers are payment instructions, not secrets.</p>
+      <div id="methods-fields"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Save methods</button>
+      </div>
+      <p id="methods-error" class="error hidden"></p>
     </form>
   </dialog>
 

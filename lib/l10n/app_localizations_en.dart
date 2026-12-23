@@ -792,4 +792,124 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get dataStoredLocallyDesc =>
       'Shop records stay on this phone. Only your account status uses the internet.';
+
+  @override
+  String get subscriptionTitle => 'Subscription & payments';
+
+  @override
+  String get subscriptionSubtitle => 'Choose a plan and pay directly';
+
+  @override
+  String get signInRequired => 'Please sign in to view subscriptions.';
+
+  @override
+  String get choosePlan => 'Choose a plan';
+
+  @override
+  String get noPlans => 'No subscription plans available yet.';
+
+  @override
+  String get perMonth => 'per month';
+
+  @override
+  String get perYear => 'per year';
+
+  @override
+  String get freePlan => 'Free';
+
+  @override
+  String get subscribe => 'Subscribe';
+
+  @override
+  String get requestPlan => 'Request';
+
+  @override
+  String get myPayments => 'My payments';
+
+  @override
+  String get noPaymentsYet => 'No payments submitted yet.';
+
+  @override
+  String get statusApproved => 'Approved';
+
+  @override
+  String get statusRejected => 'Rejected';
+
+  @override
+  String get rejectionReason => 'Reason';
+
+  @override
+  String get contactSupport => 'Contact support (Telegram)';
+
+  @override
+  String get paymentMethod => 'Payment method';
+
+  @override
+  String get payInstructions =>
+      'Transfer the exact amount to the account above, then submit the transaction reference below.';
+
+  @override
+  String get referenceNumber => 'Transaction / reference number';
+
+  @override
+  String get referenceHint => 'e.g. Telebirr code or bank transfer ref';
+
+  @override
+  String get referenceRequired => 'Enter the transaction reference number.';
+
+  @override
+  String get invalidReference =>
+      'That reference looks invalid. Use the code from your receipt.';
+
+  @override
+  String get duplicateReference =>
+      'This reference was already submitted. Check your payment history.';
+
+  @override
+  String get amountPaid => 'Amount paid (ETB)';
+
+  @override
+  String get invalidAmount => 'Enter a valid amount.';
+
+  @override
+  String get optionalNote => 'Note (optional)';
+
+  @override
+  String get attachReceipt => 'Attach receipt (optional)';
+
+  @override
+  String get receiptTooLarge =>
+      'Receipt image is too large. Please attach a smaller screenshot.';
+
+  @override
+  String get submitPayment => 'Submit payment';
+
+  @override
+  String get paymentSubmittedOk => 'Payment submitted — awaiting verification.';
+
+  @override
+  String get selectMethod => 'Select how you paid.';
+
+  @override
+  String get noPaymentMethods =>
+      'Payment instructions are not available right now. Contact support.';
+
+  @override
+  String get changePassword => 'Change password';
+
+  @override
+  String get currentPassword => 'Current password';
+
+  @override
+  String get newPassword => 'New password';
+
+  @override
+  String get passwordRequired => 'Enter your current password';
+
+  @override
+  String get passwordChangedOk => 'Password changed successfully.';
+
+  @override
+  String get mustChangePassword =>
+      'Your password was reset by the administrator. Choose a new password to continue.';
 }

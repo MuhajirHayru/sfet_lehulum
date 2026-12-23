@@ -21,7 +21,7 @@
  */
 import { initializeApp, applicationDefault } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
 const args = process.argv.slice(2);
 const email = args[0];
@@ -70,8 +70,8 @@ async function main() {
       createdAt: now,
       updatedAt: now,
       lastLoginAt: null,
-      trialStartAt: now,
-      trialEndAt: now,
+      trialStartAt: Timestamp.fromMillis(now),
+      trialEndAt: Timestamp.fromMillis(now),
       access: {
         approved: true,
         approvedAt: now,

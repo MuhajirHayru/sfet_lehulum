@@ -10,7 +10,7 @@
  */
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
   console.error("Refusing to run: emulator env vars are not set (this would hit a real project).");
@@ -36,7 +36,7 @@ await db.collection("users").doc(admin.uid).set({
   uid: admin.uid, role: "admin", status: "active", fullName: "Demo Admin",
   phone: "", address: "", authEmail: "admin@demo.local",
   createdAt: now, updatedAt: now, lastLoginAt: now,
-  trialStartAt: now, trialEndAt: now,
+  trialStartAt: Timestamp.fromMillis(now), trialEndAt: Timestamp.fromMillis(now),
   access: { approved: true, approvedAt: now, approvedBy: "system", approvedUntil: null, revoked: false, revokedAt: null, revokedBy: null, revokedReason: null },
   subscription: null, device: null, pendingDevice: null,
   blockedAt: null, blockedBy: null, blockReason: null,
@@ -72,7 +72,7 @@ for (const [name, phone, address, kind, extra] of samples) {
     uid, role: "user", status: kind === "blocked" ? "blocked" : "active",
     fullName: name, phone: digits, address, authEmail: `${digits}@phone.sfetlehulum.app`,
     createdAt: start, updatedAt: now, lastLoginAt: now - i * DAY,
-    trialStartAt: start, trialEndAt: start + 14 * DAY,
+    trialStartAt: Timestamp.fromMillis(start), trialEndAt: Timestamp.fromMillis(start + 14 * DAY),
     access: { approved: kind === "approved", approvedAt: kind === "approved" ? now : null, approvedBy: kind === "approved" ? admin.uid : null, approvedUntil: null, revoked: false, revokedAt: null, revokedBy: null, revokedReason: null },
     subscription: extra.plan ? {
       planId: planIds[extra.plan], planName: extra.plan, durationDays: extra.plan === "Monthly" ? 30 : 90,

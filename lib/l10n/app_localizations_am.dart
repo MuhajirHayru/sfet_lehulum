@@ -785,4 +785,120 @@ class AppLocalizationsAm extends AppLocalizations {
   @override
   String get dataStoredLocallyDesc =>
       'የሱቅ መዛሙርና በዚህ ስልክ ይቀመጣሉ። የመለያ ሁኔታዎ ብቻ በበይነመረብ ይሰራል።';
+
+  @override
+  String get subscriptionTitle => 'ደንበኝነት እና ክፍያዎች';
+
+  @override
+  String get subscriptionSubtitle => 'እቅድ ይምረጡ እና በቀጥታ ይክፈሉ';
+
+  @override
+  String get signInRequired => 'ደንበኝነቶችን ለማየት እባክዎ ይግቡ።';
+
+  @override
+  String get choosePlan => 'እቅድ ይምረጡ';
+
+  @override
+  String get noPlans => 'እስካሁን ምንም የደንበኝነት እቅዶች አልተዘጋጁም።';
+
+  @override
+  String get perMonth => 'በወር';
+
+  @override
+  String get perYear => 'በዓመት';
+
+  @override
+  String get freePlan => 'ነጻ';
+
+  @override
+  String get subscribe => 'ይመዝገቡ';
+
+  @override
+  String get requestPlan => 'ጠይቅ';
+
+  @override
+  String get myPayments => 'የእኔ ክፍያዎች';
+
+  @override
+  String get noPaymentsYet => 'እስካሁን ምንም ክፍያ አልቀረበም።';
+
+  @override
+  String get statusApproved => 'ጸድቋል';
+
+  @override
+  String get statusRejected => 'ውድቅ ተደርጓል';
+
+  @override
+  String get rejectionReason => 'ምክንያት';
+
+  @override
+  String get contactSupport => 'ድጋፍ ያግኙ (ቴሌግራም)';
+
+  @override
+  String get paymentMethod => 'የክፍያ ዘዴ';
+
+  @override
+  String get payInstructions =>
+      'ትክክለኛውን መጠን ወደ ላይኛው መለያ ይላኩ፣ ከዚያ የግብይት ማጣቀሻ ቁጥር ከታች ያስገቡ።';
+
+  @override
+  String get referenceNumber => 'የግብይት / ማጣቀሻ ቁጥር';
+
+  @override
+  String get referenceHint => 'ለምሳሌ የቴሌብር ኮድ ወይም የባንክ ማጣቀሻ';
+
+  @override
+  String get referenceRequired => 'የግብይት ማጣቀሻ ቁጥር ያስገቡ።';
+
+  @override
+  String get invalidReference => 'ይህ ማጣቀሻ ትክክል አይመስልም። ከደረሰኝዎ ያለውን ኮድ ይጠቀሙ።';
+
+  @override
+  String get duplicateReference => 'ይህ ማጣቀሻ ቀድሞ ቀርቧል። የክፍያ ታሪክዎን ያረጋግጡ።';
+
+  @override
+  String get amountPaid => 'የተከፈለ መጠን (ብር)';
+
+  @override
+  String get invalidAmount => 'ትክክለኛ መጠን ያስገቡ።';
+
+  @override
+  String get optionalNote => 'ማስታወሻ (አማራጭ)';
+
+  @override
+  String get attachReceipt => 'ደረሰኝ አያይዝ (አማራጭ)';
+
+  @override
+  String get receiptTooLarge => 'ደረሰኙ ትልቅ ነው። ያነሰ ስክሪንሾት ያያይዙ።';
+
+  @override
+  String get submitPayment => 'ክፍያ አስገባ';
+
+  @override
+  String get paymentSubmittedOk => 'ክፍያው ቀርቧል — በማረጋገጫ ላይ።';
+
+  @override
+  String get selectMethod => 'እንዴት እንደከፈሉ ይምረጡ።';
+
+  @override
+  String get noPaymentMethods => 'የክፍያ መመሪያዎች አሁን አይገኙም። ድጋፍን ያነጋግሩ።';
+
+  @override
+  String get changePassword => 'የይለፍ ቃል ቀይር';
+
+  @override
+  String get currentPassword => 'የአሁኑ የይለፍ ቃል';
+
+  @override
+  String get newPassword => 'አዲስ የይለፍ ቃል';
+
+  @override
+  String get passwordRequired => 'የአሁኑን የይለፍ ቃል ያስገቡ';
+
+  @override
+  String get passwordChangedOk => 'የይለፍ ቃሉ በተሳካ ሁኔታ ተቀይሯል።';
+
+  @override
+  String get mustChangePassword =>
+      'የይለፍ ቃልዎ በአስተዳዳሪው ታድሷል። ለመቀጠል አዲስ የይለፍ ቃል ይምረጡ።';
 }

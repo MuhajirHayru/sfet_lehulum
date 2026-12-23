@@ -4,6 +4,7 @@
  * influence the result by altering its own clock.
  */
 import { DAY_MS, TRIAL_DAYS } from "./config";
+import { toMs } from "./types";
 import type {
   AccessDecision,
   AccessSource,
@@ -50,8 +51,9 @@ export function evaluateAccess(user: PolicyInput, now: number): AccessDecision {
 
   const active: Array<{ source: AccessSource; endAt: number | null }> = [];
 
-  if (Number.isFinite(user.trialEndAt) && now < user.trialEndAt) {
-    active.push({ source: "trial", endAt: user.trialEndAt });
+  const trialEnd = toMs(user.trialEndAt);
+  if (trialEnd !== null && now < trialEnd) {
+    active.push({ source: "trial", endAt: trialEnd });
   }
 
   const sub = user.subscription;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:sfet_lehulum/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'screens/change_password_screen.dart';
 import 'screens/locked_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/root_shell.dart';
@@ -92,6 +93,9 @@ class SfetLehulumApp extends StatelessWidget {
       home: switch (account.phase) {
         AccountPhase.signedOut => const LoginScreen(),
         AccountPhase.locked => const LockedScreen(),
+        // Admin reset the password: force a new one before the app opens.
+        _ when account.mustChangePassword =>
+          const ChangePasswordScreen(forced: true),
         _ => const RootShell(),
       },
     );

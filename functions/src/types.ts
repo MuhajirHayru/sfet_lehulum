@@ -1,4 +1,21 @@
 /** Wire and storage types shared by the functions. All timestamps are epoch milliseconds (server time). */
+import type { Timestamp } from "firebase-admin/firestore";
+
+/**
+ * Trial fields are stored as Firestore Timestamps so security rules can
+ * pin them to request.time on self-registration. Legacy/admin-written
+ * docs may still hold epoch-ms numbers — always read through [toMs].
+ */
+export type TrialStamp = Timestamp | number;
+
+export function toMs(value: unknown): number | null {
+  if (value == null) return null;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "object" && "toMillis" in (value as object)) {
+    return (value as Timestamp).toMillis();
+  }
+  return null;
+}
 
 export type Role = "user" | "admin";
 export type UserStatus = "active" | "blocked";
@@ -58,8 +75,8 @@ export interface UserRecord {
   createdAt: number;
   updatedAt: number;
   lastLoginAt: number | null;
-  trialStartAt: number;
-  trialEndAt: number;
+  trialStartAt: TrialStamp;
+  trialEndAt: TrialStamp;
   access: AccessRecord;
   subscription: Subscription | null;
   device: RegisteredDevice | null;
@@ -67,6 +84,13 @@ export interface UserRecord {
   blockedAt: number | null;
   blockedBy: string | null;
   blockReason: string | null;
+  /**
+   * Set by an admin password reset: the user must choose a new password
+   * before the app lets them in. Cleared by the app after a successful
+   * self-service password change (rules whitelist keeps clients from
+   * setting it themselves).
+   */
+  mustChangePassword?: boolean;
 }
 
 export interface Plan {
@@ -86,6 +110,13 @@ export interface DeviceRecord extends DeviceInfo {
   status: "active" | "released";
   releasedAt: number | null;
   releasedBy: string | null;
+  /**
+   * SHA-256 hex of the device credential secret. The plaintext secret is
+   * returned to the app exactly once (enrollDeviceSecret) and stored only
+   * in the device's secure storage; it lets biometrics mint a Firebase
+   * custom token without ever handling the account password.
+   */
+  secretHash?: string | null;
 }
 
 export interface PaymentRecord {
@@ -104,6 +135,53 @@ export interface PaymentRecord {
   note: string;
   createdAt: number;
   createdBy: string;
+}
+
+export type PaymentMethodId = "cbe" | "telebirr" | "abyssinia" | "apollo";
+export type PaymentRequestStatus = "pending" | "approved" | "rejected";
+
+/** A customer-submitted proof of direct payment (bank transfer / Telebirr). */
+export interface PaymentRequest {
+  uid: string;
+  userName: string;
+  phone: string | null;
+  planId: string;
+  planName: string;
+  /** Plan list price in ETB. */
+  amount: number;
+  currency: string;
+  method: PaymentMethodId;
+  /** Payer-provided transaction/reference number (unique per method). */
+  reference: string;
+  amountPaid: number;
+  /** User-reported payment date (Firestore Timestamp). */
+  paidAt: Timestamp;
+  note: string | null;
+  /** Optional receipt image as a base64 data URL (capped by rules). */
+  receipt: string | null;
+  status: PaymentRequestStatus;
+  createdAt: Timestamp;
+  reviewedAt: number | null;
+  reviewedBy: string | null;
+  reviewNote: string | null;
+  /** Subscription end granted on approval (epoch ms). */
+  subscriptionEndAt: number | null;
+}
+
+/** Editable payment instructions shown to customers (config/payment_methods). */
+export interface PaymentMethodInfo {
+  id: PaymentMethodId;
+  name: string;
+  /** Account holder or phone number, depending on the method. */
+  account: string;
+  /** Extra instruction shown under the account (branch, account type…). */
+  note: string;
+}
+
+export interface PaymentMethodsConfig {
+  methods: PaymentMethodInfo[];
+  updatedAt: number;
+  updatedBy: string;
 }
 
 export type AuditAction =
@@ -127,6 +205,12 @@ export type AuditAction =
   | "plan_saved"
   | "plan_deleted"
   | "profile_updated"
+  | "payment_submitted"
+  | "payment_approved"
+  | "payment_rejected"
+  | "device_secret_enrolled"
+  | "device_token_issued"
+  | "password_changed"
   | "unregistered_account_deleted";
 
 export interface AuditEntry {
