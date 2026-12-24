@@ -974,10 +974,30 @@ document.addEventListener('click', async (event) => {
 async function openUser(uid) {
   try {
     const { user, payments } = await call('getUser', { uid });
+    const selectedPlanId = $('assign-plan-select')?.value;
     currentUser = user;
     $('user-detail').innerHTML = renderUserDetail(user, payments);
-    userDialog.showModal();
+    if (!userDialog.open) userDialog.showModal();
+    await populatePlanDropdown(selectedPlanId);
   } catch { /* toast already shown */ }
+}
+
+async function populatePlanDropdown(selectedPlanId = '') {
+  const select = $('assign-plan-select');
+  if (!select) return;
+
+  const { plans } = await call('listPlans');
+  if (!select.isConnected) return;
+
+  const activePlans = plans.filter((plan) => plan.active);
+  select.innerHTML = activePlans
+    .map((plan) => `<option value="${plan.id}">${escapeHtml(plan.name)} · ${plan.durationDays}d · ${fmtMoney(plan.amount, plan.currency)}</option>`)
+    .join('');
+  if (activePlans.length === 0) {
+    select.innerHTML = '<option value="">No active plans</option>';
+  } else if (activePlans.some((plan) => plan.id === selectedPlanId)) {
+    select.value = selectedPlanId;
+  }
 }
 
 function renderUserDetail(user, payments) {
@@ -1078,6 +1098,9 @@ function renderUserDetail(user, payments) {
     <div class="section">
       <h3>Payment history</h3>
       ${paymentsHtml}
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" data-close>Close</button>
     </div>
   `;
 }
@@ -1183,23 +1206,6 @@ async function onUserAction(event) {
     loadOverview();
   } catch { /* toast already shown */ }
 }
-
-// Populate the plan dropdown whenever the dialog opens.
-const observer = new MutationObserver(() => {
-  if (!userDialog.open) return;
-  const select = $('assign-plan-select');
-  if (!select || select.options.length > 0) return;
-  call('listPlans', {}, { silent: true })
-    .then(({ plans }) => {
-      select.innerHTML = plans
-        .filter((p) => p.active)
-        .map((p) => `<option value="${p.id}">${escapeHtml(p.name)} · ${p.durationDays}d · ${fmtMoney(p.amount, p.currency)}</option>`)
-        .join('');
-      if (!select.options.length) select.innerHTML = '<option value="">No active plans</option>';
-    })
-    .catch(() => {});
-});
-observer.observe(userDialog, { attributes: true, attributeFilter: ['open'] });
 
 // ------------------------------------------------------------------ plans
 async function loadPlans() {
@@ -1437,9 +1443,11 @@ $('payment-detail').addEventListener('click', async (event) => {
       await call('approvePaymentRequest', { id: currentPayment.id, note });
       toast('Payment approved — subscription activated');
     } else {
-      const reason = note.trim() || window.prompt('Rejection reason (shown to the customer):', '') ?? '';
-      if (act === 'reject' && reason === null) return;
-      await call('rejectPaymentRequest', { id: currentPayment.id, reason: String(reason) });
+      const typed = note.trim();
+      const prompted = typed ? typed : window.prompt('Rejection reason (shown to the customer):', '');
+      if (prompted === null) return;
+      const reason = prompted.trim();
+      await call('rejectPaymentRequest', { id: currentPayment.id, reason });
       toast('Payment rejected');
     }
     paymentDialog.close();
