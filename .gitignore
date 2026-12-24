@@ -68,3 +68,4 @@ firebase-debug.log
 
 # Test artifacts
 test_outputs/
+.vercel

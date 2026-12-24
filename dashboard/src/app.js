@@ -968,7 +968,10 @@ document.addEventListener('click', async (event) => {
     return;
   }
   const closeButton = event.target.closest('[data-close]');
-  if (closeButton) closeButton.closest('dialog')?.close();
+  if (closeButton) {
+    const dialog = closeButton.closest('dialog');
+    if (dialog) dialog.close();
+  }
 });
 
 async function openUser(uid) {
