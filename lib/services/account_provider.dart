@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -62,17 +61,18 @@ class AccountProvider extends ChangeNotifier {
     FirebaseFirestore? firestore,
     FlutterSecureStorage? secureStorage,
     SharedPreferences? prefs,
-  })  : _authOverride = auth,
-        _firestoreOverride = firestore,
-        _secure = secureStorage ?? const FlutterSecureStorage(),
-        _prefsOverride = prefs;
+  }) : _authOverride = auth,
+       _firestoreOverride = firestore,
+       _secure = secureStorage ?? const FlutterSecureStorage(),
+       _prefsOverride = prefs;
 
   static const _kAccessCacheKey = 'sfet.access.cache';
-  // Biometric login uses a backend-issued device credential, never the
-  // account password. Legacy installs stored phone+password here; those
-  // keys are deleted on load.
+  // Biometric login reuses the Firebase password only after the OS biometric
+  // prompt succeeds. Credentials are kept in platform-secure storage.
   static const _kBiometricDeviceKey = 'sfet.biometric.device';
-  static const _kBiometricSecretKey = 'sfet.biometric.secret';
+  static const _kBiometricEmailKey = 'sfet.biometric.email';
+  static const _kBiometricPasswordKey = 'sfet.biometric.firebase_password';
+  static const _kLegacyBiometricSecretKey = 'sfet.biometric.secret';
   static const _kLegacyBiometricPhoneKey = 'sfet.biometric.phone';
   static const _kLegacyBiometricPasswordKey = 'sfet.biometric.password';
   static const _kBiometricEnabledKey = 'sfet.biometric.enabled';
@@ -89,10 +89,7 @@ class AccountProvider extends ChangeNotifier {
   SharedPreferences? _lazyPrefs;
 
   FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
-  FirebaseFirestore get _db =>
-      _firestoreOverride ?? FirebaseFirestore.instance;
-  FirebaseFunctions get _functions =>
-      FirebaseFunctions.instanceFor(region: 'africa-south1');
+  FirebaseFirestore get _db => _firestoreOverride ?? FirebaseFirestore.instance;
   SharedPreferences? get _prefs => _lazyPrefs;
 
   AccountPhase _phase = AccountPhase.loading;
@@ -154,15 +151,13 @@ class AccountProvider extends ChangeNotifier {
       _lazyPrefs =
           _prefsOverride ?? _lazyPrefs ?? await SharedPreferences.getInstance();
       _biometricEnabled = _lazyPrefs!.getBool(_kBiometricEnabledKey) ?? false;
-      // Purge the legacy phone+password biometric credentials — the new
-      // scheme stores a backend-issued device secret instead.
+      // Remove credentials from the previous biometric implementation.
       await _secure.delete(key: _kLegacyBiometricPhoneKey);
       await _secure.delete(key: _kLegacyBiometricPasswordKey);
+      await _secure.delete(key: _kLegacyBiometricSecretKey);
       if (_biometricEnabled &&
-          (await _secure.read(key: _kBiometricSecretKey)) == null) {
-        // Enabled flag survived but the credential did not (reinstall,
-        // biometric re-enrollment wiped the keystore, admin reset): the
-        // user must sign in once with their password and re-enable.
+          ((await _secure.read(key: _kBiometricEmailKey)) == null ||
+              (await _secure.read(key: _kBiometricPasswordKey)) == null)) {
         _biometricEnabled = false;
         await _lazyPrefs!.setBool(_kBiometricEnabledKey, false);
       }
@@ -199,7 +194,9 @@ class AccountProvider extends ChangeNotifier {
           _lockReason = LockReason.unknown;
           return;
         }
-        _phase = _decision!.allowed ? AccountPhase.allowed : AccountPhase.locked;
+        _phase = _decision!.allowed
+            ? AccountPhase.allowed
+            : AccountPhase.locked;
         _lockReason = _decision!.allowed ? null : _reasonFrom(_decision!);
         return;
       }
@@ -241,7 +238,12 @@ class AccountProvider extends ChangeNotifier {
       }
       final uid = credential.user!.uid;
       try {
-        await _register(uid, fullName: fullName, phone: phone, address: address);
+        await _register(
+          uid,
+          fullName: fullName,
+          phone: phone,
+          address: address,
+        );
         await _finishLogin(uid);
       } on AccountException {
         // Roll back the Auth account so a failed registration leaves
@@ -396,6 +398,11 @@ class AccountProvider extends ChangeNotifier {
   }
 
   Future<void> _finishLogin(String uid) async {
+    if (_biometricEnabled &&
+        await _secure.read(key: _kBiometricEmailKey) !=
+            _auth.currentUser?.email) {
+      await disableBiometric();
+    }
     final device = await DeviceIdentity.id();
     await _refreshAccess(device, allowCacheFallback: false);
     if (!_decision!.allowed) {
@@ -413,14 +420,13 @@ class AccountProvider extends ChangeNotifier {
   // biometric
   // ------------------------------------------------------------------
 
-  /// Enables fingerprint/Face ID for this device. Requires the user to
-  /// confirm the biometric prompt, then asks the backend to issue a
-  /// device credential for the bound device. Only that credential —
-  /// never the password — is stored, and only in secure storage
-  /// (Android Keystore-backed / iOS Keychain).
-  Future<void> enableBiometric() async {
+  /// Enables biometric sign-in for this device. The password is saved only
+  /// in platform-secure storage after both biometric and password checks.
+  Future<void> enableBiometric({required String password}) async {
     await _guard(() async {
-      if (_auth.currentUser == null) {
+      final user = _auth.currentUser;
+      final email = user?.email;
+      if (user == null || email == null) {
         throw AccountException('signed-out', 'You must be signed in.');
       }
       final didAuth = await _localAuth.authenticate(
@@ -429,20 +435,24 @@ class AccountProvider extends ChangeNotifier {
         persistAcrossBackgrounding: true,
       );
       if (!didAuth) {
-        throw AccountException('biometric-failed', 'Biometric authentication failed.');
+        throw AccountException(
+          'biometric-failed',
+          'Biometric authentication failed.',
+        );
       }
-      final device = await DeviceIdentity.describe();
-      final result = await _functions
-          .httpsCallable('enrollDeviceSecret')
-          .call<Map<String, dynamic>>({'device': device.toMap()});
-      final data = Map<String, dynamic>.from(result.data as Map);
-      final secret = data['secret'] as String?;
-      final deviceId = data['deviceId'] as String?;
-      if (secret == null || deviceId == null) {
-        throw AccountException('biometric-failed', 'Could not enroll this device.');
+      try {
+        await user.reauthenticateWithCredential(
+          EmailAuthProvider.credential(email: email, password: password),
+        );
+      } on FirebaseAuthException catch (e) {
+        throw _authErrorToAccountException(e);
       }
-      await _secure.write(key: _kBiometricDeviceKey, value: deviceId);
-      await _secure.write(key: _kBiometricSecretKey, value: secret);
+      await _secure.write(
+        key: _kBiometricDeviceKey,
+        value: await DeviceIdentity.id(),
+      );
+      await _secure.write(key: _kBiometricEmailKey, value: email);
+      await _secure.write(key: _kBiometricPasswordKey, value: password);
       await _lazyPrefs?.setBool(_kBiometricEnabledKey, true);
       _biometricEnabled = true;
       notifyListeners();
@@ -451,24 +461,33 @@ class AccountProvider extends ChangeNotifier {
 
   Future<void> disableBiometric() async {
     await _secure.delete(key: _kBiometricDeviceKey);
-    await _secure.delete(key: _kBiometricSecretKey);
+    await _secure.delete(key: _kBiometricEmailKey);
+    await _secure.delete(key: _kBiometricPasswordKey);
     await _lazyPrefs?.setBool(_kBiometricEnabledKey, false);
     _biometricEnabled = false;
     notifyListeners();
   }
 
-  /// Unlocks with fingerprint / Face ID: the biometric prompt authorizes
-  /// release of the stored device credential, which the backend exchanges
-  /// for a Firebase custom token. The normal sign-in + device-binding +
-  /// access checks then run exactly as they do for a password login —
-  /// biometrics never bypass backend authentication. Phone + password
-  /// remain the fallback at all times.
+  /// Signs into Firebase after the OS biometric prompt authorizes use of the
+  /// locally secured credential. Normal device-binding and access checks
+  /// still run after Firebase authentication.
   Future<void> signInWithBiometrics() async {
     await _guard(() async {
       final deviceId = await _secure.read(key: _kBiometricDeviceKey);
-      final secret = await _secure.read(key: _kBiometricSecretKey);
-      if (deviceId == null || secret == null) {
-        throw AccountException('no-biometric-credentials', 'Biometric login is not set up.');
+      final email = await _secure.read(key: _kBiometricEmailKey);
+      final password = await _secure.read(key: _kBiometricPasswordKey);
+      if (deviceId == null || email == null || password == null) {
+        throw AccountException(
+          'no-biometric-credentials',
+          'Biometric login is not set up.',
+        );
+      }
+      if (deviceId != await DeviceIdentity.id()) {
+        await disableBiometric();
+        throw AccountException(
+          'no-biometric-credentials',
+          'Biometric login is not set up.',
+        );
       }
       final didAuth = await _localAuth.authenticate(
         localizedReason: 'Unlock sfet_lehulum',
@@ -476,32 +495,31 @@ class AccountProvider extends ChangeNotifier {
         persistAcrossBackgrounding: true,
       );
       if (!didAuth) {
-        throw AccountException('biometric-failed', 'Biometric authentication failed.');
+        throw AccountException(
+          'biometric-failed',
+          'Biometric authentication failed.',
+        );
       }
       try {
-        final result = await _functions
-            .httpsCallable('issueDeviceToken')
-            .call<Map<String, dynamic>>({'deviceId': deviceId, 'secret': secret});
-        final token = (result.data as Map)['token'] as String?;
-        if (token == null) throw StateError('no token');
-        final credential = await _auth.signInWithCustomToken(token);
+        final credential = await _auth.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
         await _finishLogin(credential.user!.uid);
         _rememberSuccess();
-      } on FirebaseFunctionsException catch (e) {
-        final code = (e.details is Map ? e.details['code'] : null) as String? ??
-            e.code;
-        if (code == 'invalid-device-credential' ||
-            code == 'device-mismatch' ||
-            code == 'not-registered') {
-          // Credential revoked (admin reset, device change, biometric
-          // re-enrollment): drop it so the user re-enables biometrics
-          // after a normal password login.
-          await disableBiometric();
-        }
-        throw AccountException('biometric-failed', 'Biometric login failed.');
       } on FirebaseAuthException catch (e) {
-        _rememberAuthFailure(e.code);
-        throw _authErrorToAccountException(e);
+        if (e.code == 'wrong-password' ||
+            e.code == 'invalid-credential' ||
+            e.code == 'user-not-found' ||
+            e.code == 'user-disabled') {
+          await disableBiometric();
+        } else {
+          _rememberAuthFailure(e.code);
+        }
+        throw AccountException(
+          e.code == 'network-request-failed' ? 'offline' : 'biometric-failed',
+          e.message ?? 'Biometric login failed.',
+        );
       }
     });
   }
@@ -528,13 +546,18 @@ class AccountProvider extends ChangeNotifier {
 
   /// The online path: read users/{uid}, apply the device-binding rules,
   /// evaluate the access policy and cache the snapshot for offline use.
-  Future<void> _refreshAccess(String deviceId, {required bool allowCacheFallback}) async {
+  Future<void> _refreshAccess(
+    String deviceId, {
+    required bool allowCacheFallback,
+  }) async {
     final uid = _auth.currentUser!.uid;
     final userRef = _db.collection('users').doc(uid);
     final snap = await userRef.get();
     if (!snap.exists) {
-      throw AccountException('not-registered',
-          'This account is not registered. Please sign up again.');
+      throw AccountException(
+        'not-registered',
+        'This account is not registered. Please sign up again.',
+      );
     }
     final user = Map<String, dynamic>.from(snap.data()!);
     final device = await DeviceIdentity.describe();
@@ -574,10 +597,7 @@ class AccountProvider extends ChangeNotifier {
           'updatedAt': now,
         });
         await batch.commit();
-        user['device'] = {
-          'id': device.id,
-          'registeredAt': now,
-        };
+        user['device'] = {'id': device.id, 'registeredAt': now};
         user['pendingDevice'] = null;
       } on FirebaseException catch (e) {
         if (e.code == 'permission-denied') {
@@ -681,7 +701,10 @@ class AccountProvider extends ChangeNotifier {
   /// Caches the fields needed for the offline decision. Timestamps are
   /// stored via [msOf]-compatible values (ints) so the cache survives
   /// JSON round-trips.
-  Future<void> _persistAccessCache(Map<String, dynamic> user, String deviceId) async {
+  Future<void> _persistAccessCache(
+    Map<String, dynamic> user,
+    String deviceId,
+  ) async {
     dynamic plain(dynamic v) {
       if (v is Timestamp) return v.millisecondsSinceEpoch;
       if (v is Map) {
@@ -727,10 +750,9 @@ class AccountProvider extends ChangeNotifier {
   }
 
   /// Signs out and clears the session + access cache. The biometric
-  /// preference and its device credential are preserved: they are bound
-  /// to this device, useless on any other, and let the same user sign
-  /// back in with biometrics — exactly what the spec requires. Local
-  /// shop data is untouched.
+  /// preference and its encrypted sign-in credential are preserved for this
+  /// device so the user can sign back in with biometrics. Local shop data is
+  /// untouched.
   Future<void> signOut() async {
     await _signOutInternal();
     await _secure.delete(key: _kAccessCacheKey);
@@ -765,13 +787,18 @@ class AccountProvider extends ChangeNotifier {
       } on FirebaseAuthException catch (e) {
         throw _authErrorToAccountException(e);
       }
-      try {
-        await _functions
-            .httpsCallable('completePasswordChange')
-            .call();
-      } catch (_) {
-        // The flag clear is best-effort; the password itself already
-        // changed. Worst case the user sees the change screen once more.
+      if (_biometricEnabled) {
+        await _secure.write(key: _kBiometricPasswordKey, value: newPassword);
+      }
+      if (_mustChangePassword) {
+        try {
+          await _db.collection('users').doc(user.uid).update({
+            'mustChangePassword': false,
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          });
+        } on FirebaseException catch (e) {
+          throw AccountException(_detailCode(e), _friendlyFirestoreError(e));
+        }
       }
       _mustChangePassword = false;
       notifyListeners();
@@ -844,7 +871,10 @@ class AccountProvider extends ChangeNotifier {
     if (code == 'wrong-password' || code == 'invalid-credential') {
       final failures = (_prefs?.getInt(_kFailureCountKey) ?? 0) + 1;
       _lazyPrefs?.setInt(_kFailureCountKey, failures);
-      _lazyPrefs?.setInt(_kLastFailureKey, DateTime.now().millisecondsSinceEpoch);
+      _lazyPrefs?.setInt(
+        _kLastFailureKey,
+        DateTime.now().millisecondsSinceEpoch,
+      );
     }
   }
 
@@ -879,7 +909,10 @@ class AccountProvider extends ChangeNotifier {
       case 'network-request-failed':
         return AccountException('offline', 'No internet connection.');
       case 'user-disabled':
-        return AccountException('account-blocked', 'This account has been blocked.');
+        return AccountException(
+          'account-blocked',
+          'This account has been blocked.',
+        );
       default:
         return AccountException('auth-error', e.message ?? 'Sign-in failed.');
     }
@@ -930,8 +963,7 @@ class AccountProvider extends ChangeNotifier {
         reason: null,
         accessEndAt: daysRemaining == null
             ? null
-            : DateTime.now().millisecondsSinceEpoch +
-                daysRemaining * kDayMs,
+            : DateTime.now().millisecondsSinceEpoch + daysRemaining * kDayMs,
         source: AccessSource.values.firstWhere(
           (s) => s.name == accessSource,
           orElse: () => AccessSource.trial,

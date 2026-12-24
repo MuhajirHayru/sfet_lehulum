@@ -13,20 +13,23 @@ UI: **English + Amharic (አማርኛ)**.
 
 | Layer | Where | What it does |
 |---|---|---|
-| Mobile app | `lib/` (Flutter) | Shop management, offline-first. Login/sign-up, device binding, biometric unlock, trial/subscription status |
-| Cloud Functions | `functions/` (TypeScript, Node 22) | `registerAccount` (device lock + trial), `getAccessGrant` (single enforcement point, returns an Ed25519-signed grant), `updateMyProfile`, and the admin API (23 callables) |
-| Firestore | `firestore.rules` | Users read only their own profile and can only edit name/address; devices, payments, audit log are function-only; admins manage via custom claim |
+| Mobile app | `lib/` (Flutter) | Shop management, offline-first; Firebase Auth, Firestore sync, device binding and biometric sign-in |
+| Firestore | `firestore.rules` | Own-account access, unique device registry, and per-user shop-data sync; admins are authorized by custom claim |
+| Cloud Functions | `functions/` (TypeScript, Node 22) | Optional admin dashboard services; deploying functions requires the Blaze plan and is not required by the mobile app |
 | Admin dashboard | `dashboard/src` (Firebase Hosting) | Overview + charts, user management (block, password reset, delete, device approve, access approve/revoke, trial extend, plan assign, payment status), plan CRUD, audit log |
-| Signing | `functions/.env` + `lib/core/grant_key.dart` | Ed25519 keypair: private half signs access grants (never committed), public half compiled into the app to verify offline grants |
 
-**Nothing security-relevant is decided on the device.** Trial, expiry,
-blocking, device lock and access grants are computed server-side from server
-timestamps; the offline fallback verifies a signed, short-lived grant.
+Shop records are synced to Firestore while the local SQLite database remains
+available offline. Fabric and design photos remain on-device. Account access
+and device binding are checked against Firestore security rules.
+On Android, the stable `ANDROID_ID` is the primary key in `devices/{deviceId}`;
+the human-readable model/name is metadata only and is never used for identity.
 
 ## Requirements
 
-- Flutter SDK 3.12+ (Dart 3.12+), Node.js **22**, Firebase CLI (`npm i -g firebase-tools`)
-- A Firebase project on the **Blaze** plan (Cloud Functions v2 require it)
+- Flutter SDK 3.12+ (Dart 3.12+) and Firebase CLI (`npm i -g firebase-tools`);
+  Node.js **22** is needed only for optional Cloud Functions.
+- A Firebase project on the **Spark** plan is sufficient for mobile Auth and
+  Firestore. The optional admin dashboard's Cloud Functions require Blaze.
 - Java (e.g. Android Studio's bundled JBR) for the Firestore emulator and Android builds
 
 ## 1. Firebase setup
@@ -53,30 +56,14 @@ flutterfire configure --project=<your-project-id>
 Enable **Email/Password** sign-in (Authentication → Sign-in method) — the app
 maps phone numbers to `<digits>@phone.sfetlehulum.app` auth identities.
 
-### App Check
-
-Console → App Check → register the Android app (Play Integrity) and iOS app
-(App Attest). Web App Check is not enforced for admin callables; mobile
-callables (`registerAccount`, `getAccessGrant`, `updateMyProfile`) have
-`enforceAppCheck: true`.
-
-### Grant signing keys
+## 2. Deploy Firestore rules
 
 ```bash
-cd functions
-npm install
-npm run grant-key:generate   # writes functions/.env (secret) + lib/core/grant_key.dart (public)
+firebase deploy --only firestore:rules,firestore:indexes --project=<your-project-id>
 ```
 
-Deploy the functions **after** generating keys so they can sign grants.
-
-## 2. Deploy
-
-```bash
-firebase deploy --only firestore:rules,firestore:indexes
-firebase deploy --only functions
-firebase deploy --only hosting
-```
+Functions and Hosting are optional and used only by the admin dashboard; they
+require Blaze.
 
 ## 3. Create the first admin
 
@@ -94,7 +81,7 @@ records it in the audit log. **Keep the password out of the repository.**
 ```bash
 flutter pub get
 flutter run                     # debug
-flutter build apk --release     # installable APK
+flutter build apk --release --target-platform android-arm64  # <50 MB ARM64 APK
 flutter build appbundle --release
 ```
 

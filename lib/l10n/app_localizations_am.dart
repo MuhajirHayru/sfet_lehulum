@@ -255,8 +255,7 @@ class AppLocalizationsAm extends AppLocalizations {
   String get developers => 'ገንቢዎች';
 
   @override
-  String get dataStoredLocally =>
-      'ሁሉም መረጃ በዚህ ስልክ ውስጥ ብቻ የተመዘገበ ነው። የበይነመረብ ግንኙነት አያስፈልገውም።';
+  String get dataStoredLocally => 'የሱቅ መረጃ በደመና ይመሳሰላል';
 
   @override
   String get security => 'ደህንነት';
@@ -743,7 +742,7 @@ class AppLocalizationsAm extends AppLocalizations {
   String get signOut => 'ውጣ';
 
   @override
-  String get signOutConfirm => 'ከዚህ መለያ ውጣ? ባዮሜትሪክ ግባታ ከዚህ ስልክ ይሻሻላል።';
+  String get signOutConfirm => 'ከዚህ መለያ ይውጡ? ባዮሜትሪክ ግባታ በዚህ ስልክ እንደተነቃ ይቆያል።';
 
   @override
   String get offlineBanner => 'ከመስመር ውጪ — የመጨረሻውን የተረጋገጠ ፈቃድ በመጠቀም ላይ';
@@ -784,7 +783,7 @@ class AppLocalizationsAm extends AppLocalizations {
 
   @override
   String get dataStoredLocallyDesc =>
-      'የሱቅ መዛሙርና በዚህ ስልክ ይቀመጣሉ። የመለያ ሁኔታዎ ብቻ በበይነመረብ ይሰራል።';
+      'የሱቅ መዝገቦች ከFirebase ጋር ይመሳሰላሉ እና ከመስመር ውጭም ይገኛሉ። የጨርቅና የንድፍ ፎቶዎች በዚህ ስልክ ብቻ ይቀመጣሉ።';
 
   @override
   String get subscriptionTitle => 'ደንበኝነት እና ክፍያዎች';

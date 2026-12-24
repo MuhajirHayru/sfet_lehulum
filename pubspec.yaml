@@ -1,7 +1,7 @@
 name: sfet_lehulum
 description: "sfet_lehulum - subscription-based (SaaS) tailor shop management app: Firebase phone + password login, device binding, 14-day trial, admin-managed plans, biometric login. Offline-first shop data, Ethiopian calendar, English + Amharic."
 publish_to: "none"
-version: 5.0.0+12
+version: 5.0.1+13
 
 environment:
   # Dart 3.0 = Flutter 3.10; keeps compatibility with older installed SDKs too.
@@ -38,7 +38,6 @@ dependencies:
   # Ed25519 verification of signed access grants (legacy offline grants).
   cryptography: ^2.9.0
   url_launcher: ^6.3.3
-  cloud_functions: ^7.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -255,8 +255,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get developers => 'Developers';
 
   @override
-  String get dataStoredLocally =>
-      'All data is stored on this phone only. No internet connection needed.';
+  String get dataStoredLocally => 'Cloud-synced shop data';
 
   @override
   String get security => 'Security';
@@ -750,7 +749,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get signOutConfirm =>
-      'Sign out of this account? Biometric login will be removed on this device.';
+      'Sign out of this account? Biometric login stays enabled on this device.';
 
   @override
   String get offlineBanner => 'Offline — using your last verified access';
@@ -791,7 +790,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dataStoredLocallyDesc =>
-      'Shop records stay on this phone. Only your account status uses the internet.';
+      'Shop records sync with Firebase and stay available offline. Fabric and design photos remain on this phone.';
 
   @override
   String get subscriptionTitle => 'Subscription & payments';

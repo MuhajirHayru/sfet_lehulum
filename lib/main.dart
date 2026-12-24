@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -39,9 +38,8 @@ Future<void> main() async {
   final shop = ShopProvider(LocalDb.instance);
   final account = AccountProvider();
   final sync = SyncService(LocalDb.instance);
-  sync.uidProvider = () => account.phase == AccountPhase.allowed
-      ? account.firebaseUid
-      : null;
+  sync.uidProvider = () =>
+      account.phase == AccountPhase.allowed ? account.firebaseUid : null;
   sync.onRemoteApplied = () => shop.loadAll();
   shop.syncService = sync;
   // Kick a sync whenever the account becomes usable (login, unlock,
@@ -63,16 +61,16 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: account),
         ChangeNotifierProvider.value(value: sync),
       ],
-      child: AppRoot(
-        settings: settings,
-        account: account,
-        shop: shop,
-      ),
+      child: AppRoot(settings: settings, account: account, shop: shop),
     ),
   );
 }
 
-Future<void> _startup(SettingsProvider settings, ShopProvider shop, AccountProvider account) async {
+Future<void> _startup(
+  SettingsProvider settings,
+  ShopProvider shop,
+  AccountProvider account,
+) async {
   // Firebase first: everything account-related depends on it.
   try {
     // USE_FIREBASE_EMULATORS=true is passed only by the local test flow;
@@ -82,12 +80,12 @@ Future<void> _startup(SettingsProvider settings, ShopProvider shop, AccountProvi
       'FIREBASE_EMULATOR_HOST',
       defaultValue: '127.0.0.1',
     );
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
     if (useEmulators && !kIsWeb) {
       FirebaseAuth.instance.useAuthEmulator(emulatorHost, 9099);
       FirebaseFirestore.instance.useFirestoreEmulator(emulatorHost, 8080);
-      FirebaseFunctions.instanceFor(region: 'africa-south1')
-          .useFunctionsEmulator(emulatorHost, 5001);
     }
   } catch (e) {
     _logCrash('firebase init: $e', '');
@@ -97,8 +95,12 @@ Future<void> _startup(SettingsProvider settings, ShopProvider shop, AccountProvi
 
   // Permissions must NEVER block startup: request in the background with
   // a timeout; if the user grants later, data migrates on next launch.
-  unawaited(AppStorage.ensurePermissions()
-      .timeout(const Duration(seconds: 10), onTimeout: () {}));
+  unawaited(
+    AppStorage.ensurePermissions().timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {},
+    ),
+  );
 
   try {
     await settings.load().timeout(const Duration(seconds: 15));
@@ -144,7 +146,8 @@ class AppRoot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Watch (not just read) so this widget rebuilds when loading finishes.
-    final ready = context.watch<SettingsProvider>().loaded &&
+    final ready =
+        context.watch<SettingsProvider>().loaded &&
         context.watch<ShopProvider>().loaded &&
         context.watch<AccountProvider>().phase != AccountPhase.loading;
     if (!ready) {

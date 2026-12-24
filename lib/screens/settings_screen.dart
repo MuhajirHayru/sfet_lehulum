@@ -17,6 +17,36 @@ import 'diagnostic_screen.dart';
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
+  Future<String?> _biometricPasswordDialog(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.biometricConfirmTitle),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autofocus: true,
+          decoration: InputDecoration(labelText: l10n.fieldPassword),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: Text(l10n.enable),
+          ),
+        ],
+      ),
+    ).whenComplete(controller.dispose);
+  }
+
   void _addStaffDialog(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final nameController = TextEditingController();
@@ -59,9 +89,10 @@ class SettingsScreen extends StatelessWidget {
                 showSnack(context, l10n.nameRequired);
                 return;
               }
-              context
-                  .read<ShopProvider>()
-                  .addStaff(name, phoneController.text.trim());
+              context.read<ShopProvider>().addStaff(
+                name,
+                phoneController.text.trim(),
+              );
               Navigator.pop(dialogContext);
             },
             child: Text(l10n.save),
@@ -75,7 +106,9 @@ class SettingsScreen extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final account = context.read<AccountProvider>();
     final nameController = TextEditingController(text: account.fullName ?? '');
-    final addressController = TextEditingController(text: account.address ?? '');
+    final addressController = TextEditingController(
+      text: account.address ?? '',
+    );
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -115,9 +148,10 @@ class SettingsScreen extends StatelessWidget {
               }
               Navigator.pop(dialogContext);
               try {
-                await context
-                    .read<AccountProvider>()
-                    .updateProfile(fullName: name, address: address);
+                await context.read<AccountProvider>().updateProfile(
+                  fullName: name,
+                  address: address,
+                );
                 if (context.mounted) showSnack(context, l10n.saved);
               } on AccountException {
                 if (context.mounted) showSnack(context, l10n.genericError);
@@ -160,7 +194,10 @@ class SettingsScreen extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           // ---------------------------------------------------- account
-          Text(l10n.accountSection, style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            l10n.accountSection,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 8),
           Card(
             child: Column(
@@ -223,20 +260,26 @@ class SettingsScreen extends StatelessWidget {
                     value: account.biometricEnabled,
                     onChanged: (value) async {
                       try {
+                        final accountProvider = context.read<AccountProvider>();
                         if (value) {
-                          await context
-                              .read<AccountProvider>()
-                              .enableBiometric();
+                          final password = await _biometricPasswordDialog(
+                            context,
+                            l10n,
+                          );
+                          if (password == null || password.isEmpty) return;
+                          await accountProvider.enableBiometric(
+                            password: password,
+                          );
                           if (context.mounted) {
                             showSnack(context, l10n.biometricEnabled);
                           }
                         } else {
-                          await context
-                              .read<AccountProvider>()
-                              .disableBiometric();
+                          await accountProvider.disableBiometric();
                         }
                       } on AccountException {
-                        if (context.mounted) showSnack(context, l10n.biometricFailed);
+                        if (context.mounted) {
+                          showSnack(context, l10n.biometricFailed);
+                        }
                       }
                     },
                   ),
@@ -251,7 +294,8 @@ class SettingsScreen extends StatelessWidget {
                         content: Text(l10n.signOutConfirm),
                         actions: [
                           TextButton(
-                            onPressed: () => Navigator.pop(dialogContext, false),
+                            onPressed: () =>
+                                Navigator.pop(dialogContext, false),
                             child: Text(l10n.cancel),
                           ),
                           FilledButton(
@@ -281,15 +325,13 @@ class SettingsScreen extends StatelessWidget {
                   value: 'en',
                   groupValue: settings.locale.languageCode,
                   title: const Text('English'),
-                  onChanged: (value) =>
-                      settings.setLocale(const Locale('en')),
+                  onChanged: (value) => settings.setLocale(const Locale('en')),
                 ),
                 RadioListTile<String>(
                   value: 'am',
                   groupValue: settings.locale.languageCode,
                   title: const Text('አማርኛ'),
-                  onChanged: (value) =>
-                      settings.setLocale(const Locale('am')),
+                  onChanged: (value) => settings.setLocale(const Locale('am')),
                 ),
               ],
             ),
@@ -318,8 +360,7 @@ class SettingsScreen extends StatelessWidget {
                       icon: const Icon(Icons.delete_outline),
                       onPressed: () async {
                         final shopProvider = context.read<ShopProvider>();
-                        if (await confirmDelete(
-                            context, l10n.areYouSure)) {
+                        if (await confirmDelete(context, l10n.areYouSure)) {
                           await shopProvider.deleteStaff(member);
                         }
                       },
@@ -336,13 +377,14 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Text(l10n.activeStaff,
-              style: Theme.of(context).textTheme.bodySmall),
+          Text(l10n.activeStaff, style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 24),
           Card(
             child: ListTile(
-              leading: Icon(Icons.storage,
-                  color: Theme.of(context).colorScheme.primary),
+              leading: Icon(
+                Icons.storage,
+                color: Theme.of(context).colorScheme.primary,
+              ),
               title: Text(l10n.dataStoredLocally),
               subtitle: Text(l10n.dataStoredLocallyDesc),
             ),
@@ -353,13 +395,13 @@ class SettingsScreen extends StatelessWidget {
               child: ListTile(
                 leading: const Icon(Icons.developer_mode),
                 title: const Text('Development Diagnostics'),
-                subtitle: const Text('Connection, database, device and sync status'),
+                subtitle: const Text(
+                  'Connection, database, device and sync status',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const DiagnosticScreen(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const DiagnosticScreen()),
                 ),
               ),
             ),
@@ -412,5 +454,4 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
   }
-
 }

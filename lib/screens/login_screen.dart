@@ -51,7 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // Offer biometric unlock after the first successful login, including
       // immediately after account registration.
       if (mounted && account.phase == AccountPhase.allowed) {
-        _maybeOfferBiometric();
+        _maybeOfferBiometric(_password.text);
       }
     } on AccountException catch (e) {
       if (mounted) showSnack(context, _messageFor(l10n, e.code, e.message));
@@ -60,7 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _maybeOfferBiometric() {
+  void _maybeOfferBiometric(String password) {
     final l10n = AppLocalizations.of(context)!;
     final account = context.read<AccountProvider>();
     if (!account.biometricAvailable || account.biometricEnabled) return;
@@ -78,7 +78,7 @@ class _LoginScreenState extends State<LoginScreen> {
             onPressed: () async {
               Navigator.pop(dialogContext);
               try {
-                await account.enableBiometric();
+                await account.enableBiometric(password: password);
                 if (mounted) showSnack(context, l10n.biometricEnabled);
               } on AccountException {
                 if (mounted) showSnack(context, l10n.biometricFailed);
@@ -138,8 +138,11 @@ class _LoginScreenState extends State<LoginScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(Icons.content_cut,
-                          size: 44, color: BrandColors.purple),
+                      const Icon(
+                        Icons.content_cut,
+                        size: 44,
+                        color: BrandColors.purple,
+                      ),
                       const SizedBox(height: 8),
                       Text(
                         l10n.appTitle,
@@ -157,8 +160,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         TextFormField(
                           controller: _name,
                           textInputAction: TextInputAction.next,
-                          validator: (v) =>
-                              (v == null || v.trim().length < 2) ? l10n.nameRequired : null,
+                          validator: (v) => (v == null || v.trim().length < 2)
+                              ? l10n.nameRequired
+                              : null,
                           decoration: InputDecoration(
                             labelText: l10n.fieldName,
                             prefixIcon: const Icon(Icons.person_outline),
@@ -170,8 +174,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _phone,
                         keyboardType: TextInputType.phone,
                         textInputAction: TextInputAction.next,
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? l10n.enterValidPhone : null,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? l10n.enterValidPhone
+                            : null,
                         decoration: InputDecoration(
                           labelText: l10n.fieldPhone,
                           prefixIcon: const Icon(Icons.phone_outlined),
@@ -198,20 +203,25 @@ class _LoginScreenState extends State<LoginScreen> {
                         textInputAction: _signUpMode
                             ? TextInputAction.next
                             : TextInputAction.done,
-                        onFieldSubmitted: (_) =>
-                            _signUpMode ? null : _submit(),
+                        onFieldSubmitted: (_) => _signUpMode ? null : _submit(),
                         validator: (v) {
-                          if (v == null || v.isEmpty) return l10n.passwordTooShort;
-                          if (_signUpMode && v.length < 8) return l10n.passwordTooShort;
+                          if (v == null || v.isEmpty) {
+                            return l10n.passwordTooShort;
+                          }
+                          if (_signUpMode && v.length < 8) {
+                            return l10n.passwordTooShort;
+                          }
                           return null;
                         },
                         decoration: InputDecoration(
                           labelText: l10n.fieldPassword,
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(
-                            icon: Icon(_obscure
-                                ? Icons.visibility
-                                : Icons.visibility_off),
+                            icon: Icon(
+                              _obscure
+                                  ? Icons.visibility
+                                  : Icons.visibility_off,
+                            ),
                             onPressed: () =>
                                 setState(() => _obscure = !_obscure),
                           ),
@@ -223,8 +233,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           controller: _confirm,
                           obscureText: _obscure,
                           onFieldSubmitted: (_) => _submit(),
-                          validator: (v) =>
-                              v != _password.text ? l10n.passwordsDoNotMatch : null,
+                          validator: (v) => v != _password.text
+                              ? l10n.passwordsDoNotMatch
+                              : null,
                           decoration: InputDecoration(
                             labelText: l10n.fieldConfirmPassword,
                             prefixIcon: const Icon(Icons.lock_outline),
@@ -243,10 +254,13 @@ class _LoginScreenState extends State<LoginScreen> {
                             ? const SizedBox(
                                 width: 16,
                                 height: 16,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
-                            : Icon(_signUpMode ? Icons.person_add : Icons.login),
+                            : Icon(
+                                _signUpMode ? Icons.person_add : Icons.login,
+                              ),
                         label: Text(_signUpMode ? l10n.signUp : l10n.login),
                       ),
                       if (!_signUpMode &&
@@ -265,9 +279,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         onPressed: account.busy
                             ? null
                             : () => setState(() => _signUpMode = !_signUpMode),
-                        child: Text(_signUpMode
-                            ? l10n.haveAccountSignIn
-                            : l10n.noAccountSignUp),
+                        child: Text(
+                          _signUpMode
+                              ? l10n.haveAccountSignIn
+                              : l10n.noAccountSignUp,
+                        ),
                       ),
                     ],
                   ),

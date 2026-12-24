@@ -587,7 +587,7 @@ abstract class AppLocalizations {
   /// No description provided for @dataStoredLocally.
   ///
   /// In en, this message translates to:
-  /// **'All data is stored on this phone only. No internet connection needed.'**
+  /// **'Cloud-synced shop data'**
   String get dataStoredLocally;
 
   /// No description provided for @security.
@@ -1541,7 +1541,7 @@ abstract class AppLocalizations {
   /// No description provided for @signOutConfirm.
   ///
   /// In en, this message translates to:
-  /// **'Sign out of this account? Biometric login will be removed on this device.'**
+  /// **'Sign out of this account? Biometric login stays enabled on this device.'**
   String get signOutConfirm;
 
   /// No description provided for @offlineBanner.
@@ -1613,7 +1613,7 @@ abstract class AppLocalizations {
   /// No description provided for @dataStoredLocallyDesc.
   ///
   /// In en, this message translates to:
-  /// **'Shop records stay on this phone. Only your account status uses the internet.'**
+  /// **'Shop records sync with Firebase and stay available offline. Fabric and design photos remain on this phone.'**
   String get dataStoredLocallyDesc;
 
   /// No description provided for @subscriptionTitle.

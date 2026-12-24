@@ -162,6 +162,7 @@ service cloud.firestore {
       allow update: if (isSelf(uid) && selfProfileUpdate())
         || (isSelf(uid) && selfDeviceRequest())
         || (isSelf(uid) && selfDeviceBind())
+        || (isSelf(uid) && selfCompletePasswordChange())
         || (isAdmin() && validAdminUpdate());
 
       function selfProfileUpdate() {
@@ -187,6 +188,14 @@ service cloud.firestore {
               .hasOnly(['device', 'pendingDevice', 'lastLoginAt', 'updatedAt'])
           && validDeviceMap(request.resource.data.device)
           && request.resource.data.pendingDevice == null;
+      }
+
+      function selfCompletePasswordChange() {
+        return resource.data.mustChangePassword == true
+          && request.resource.data.mustChangePassword == false
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['mustChangePassword', 'updatedAt'])
+          && request.resource.data.updatedAt is int;
       }
 
       function validAdminUpdate() {
