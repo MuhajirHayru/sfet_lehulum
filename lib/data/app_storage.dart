@@ -27,10 +27,7 @@ class AppStorage {
   static Future<void> ensurePermissions() async {
     if (!Platform.isAndroid) return;
     try {
-      await [
-        Permission.storage,
-        Permission.manageExternalStorage,
-      ].request();
+      await [Permission.storage, Permission.manageExternalStorage].request();
     } catch (_) {
       // Permission UI unavailable — fall back to private storage below.
     }
@@ -79,6 +76,19 @@ class AppStorage {
     return p.join(root.path, AppBrand.databaseFile);
   }
 
+  /// Account data stays in app-private storage and is separated by Firebase
+  /// UID so signing into another account cannot expose this account's rows.
+  static Future<String> accountDatabasePath(String uid) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(uid)) {
+      throw ArgumentError.value(uid, 'uid', 'Invalid Firebase UID.');
+    }
+    final docs = await getApplicationDocumentsDirectory();
+    final directory = Directory(p.join(docs.path, 'accounts'));
+    if (!await directory.exists()) await directory.create(recursive: true);
+    final name = p.basenameWithoutExtension(AppBrand.databaseFile);
+    return p.join(directory.path, '${name}_$uid.db');
+  }
+
   /// Databases written by earlier releases, newest first in priority once
   /// timestamps are compared. The public `ZIZU_FASHION` folder is where the
   /// previous version of this app kept its data; it is carried over on the
@@ -87,8 +97,10 @@ class AppStorage {
     return [
       p.join(publicRoot, 'ZIZU_FASHION', 'zizi_fashion.db'),
       p.join(publicRoot, 'ZIZI_FASHION', 'zizi_fashion.db'),
-      p.join((await getApplicationDocumentsDirectory()).path,
-          'zizi_fashion.db'),
+      p.join(
+        (await getApplicationDocumentsDirectory()).path,
+        'zizi_fashion.db',
+      ),
     ];
   }
 }

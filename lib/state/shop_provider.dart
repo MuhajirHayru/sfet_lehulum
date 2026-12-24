@@ -36,7 +36,7 @@ class ShopProvider extends ChangeNotifier {
   /// schedules a debounced push of pending queue entries.
   SyncService? syncService;
 
-  Future<void> loadAll() async {
+  Future<void> loadAll({bool notifySync = true}) async {
     try {
       await _loadAllInner();
     } catch (_) {
@@ -44,53 +44,56 @@ class ShopProvider extends ChangeNotifier {
     }
     loaded = true;
     notifyListeners();
+    if (notifySync) syncService?.notifyLocalChange();
   }
 
   Future<void> _loadAllInner() async {
-    customers = (await _db.all('customers'))
-        .map(Customer.fromRow)
-        .toList()
+    customers = (await _db.all('customers')).map(Customer.fromRow).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-    measurements =
-        (await _db.all('measurements', orderBy: 'date_taken DESC, created_at DESC'))
-            .map(Measurement.fromRow)
-            .toList();
+    measurements = (await _db.all(
+      'measurements',
+      orderBy: 'date_taken DESC, created_at DESC',
+    )).map(Measurement.fromRow).toList();
 
     // Sorted by registration time (newest first); the orders screen can
     // re-sort oldest-first through its filter toggle.
     orders = (await _db.all('orders')).map(ShopOrder.fromRow).toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-    payments = (await _db.all('payments', orderBy: 'paid_at DESC'))
-        .map(Payment.fromRow)
-        .toList();
+    payments = (await _db.all(
+      'payments',
+      orderBy: 'paid_at DESC',
+    )).map(Payment.fromRow).toList();
 
-    items = (await _db.all('order_items', orderBy: 'created_at ASC'))
-        .map(OrderItem.fromRow)
-        .toList();
+    items = (await _db.all(
+      'order_items',
+      orderBy: 'created_at ASC',
+    )).map(OrderItem.fromRow).toList();
 
-    history = (await _db.all('order_status_history', orderBy: 'changed_at DESC'))
-        .map(StatusHistoryEntry.fromRow)
-        .toList();
+    history = (await _db.all(
+      'order_status_history',
+      orderBy: 'changed_at DESC',
+    )).map(StatusHistoryEntry.fromRow).toList();
 
-    staff = (await _db.all('staff', orderBy: 'name ASC'))
-        .map(StaffMember.fromRow)
-        .toList();
+    staff = (await _db.all(
+      'staff',
+      orderBy: 'name ASC',
+    )).map(StaffMember.fromRow).toList();
 
-    fabricSamples = (await _db.all('fabric_samples', orderBy: 'created_at DESC'))
-        .map(FabricSample.fromRow)
-        .toList();
+    fabricSamples = (await _db.all(
+      'fabric_samples',
+      orderBy: 'created_at DESC',
+    )).map(FabricSample.fromRow).toList();
 
-    designImages =
-        (await _db.all('order_design_images', orderBy: 'created_at DESC'))
-            .map(OrderDesignImage.fromRow)
-            .toList();
+    designImages = (await _db.all(
+      'order_design_images',
+      orderBy: 'created_at DESC',
+    )).map(OrderDesignImage.fromRow).toList();
 
     final prefs = await SharedPreferences.getInstance();
     activeStaffId = prefs.getString('active_staff_id');
-    if ((activeStaffId == null ||
-            !staff.any((s) => s.id == activeStaffId)) &&
+    if ((activeStaffId == null || !staff.any((s) => s.id == activeStaffId)) &&
         staff.isNotEmpty) {
       activeStaffId = staff.first.id;
       await prefs.setString('active_staff_id', activeStaffId!);
@@ -98,7 +101,6 @@ class ShopProvider extends ChangeNotifier {
 
     loaded = true;
     notifyListeners();
-    syncService?.notifyLocalChange();
   }
 
   void markLoaded() {
@@ -165,8 +167,7 @@ class ShopProvider extends ChangeNotifier {
   }) async {
     final fabricsDir = await AppStorage.fabricsDir();
     final ext = tempPhotoPath.toLowerCase().endsWith('.png') ? '.png' : '.jpg';
-    final target = File(p.join(fabricsDir.path,
-        '${const Uuid().v4()}$ext'));
+    final target = File(p.join(fabricsDir.path, '${const Uuid().v4()}$ext'));
     final source = File(tempPhotoPath);
     if (await source.exists()) {
       await source.copy(target.path);
@@ -332,8 +333,9 @@ class ShopProvider extends ChangeNotifier {
         ..city = customer.city
         ..subCity = customer.subCity
         ..kebele = customer.kebele
-        ..customerType =
-            customer.customerType.isEmpty ? 'returning' : customer.customerType
+        ..customerType = customer.customerType.isEmpty
+            ? 'returning'
+            : customer.customerType
         ..registeredBy = customer.registeredBy;
       if (customer.notes.isNotEmpty) {
         savedCustomer.notes = customer.notes;
@@ -356,8 +358,10 @@ class ShopProvider extends ChangeNotifier {
     await _db.upsert('orders', saved.toRow());
     await _db.upsert(
       'order_status_history',
-      StatusHistoryEntry.create(orderId: saved.id, status: OrderStatus.newOrder)
-          .toRow(),
+      StatusHistoryEntry.create(
+        orderId: saved.id,
+        status: OrderStatus.newOrder,
+      ).toRow(),
     );
     for (final item in items) {
       final withOrder = OrderItem.create(
@@ -432,17 +436,14 @@ class ShopProvider extends ChangeNotifier {
       items.where((i) => i.orderId == orderId).toList();
 
   List<StatusHistoryEntry> historyFor(String orderId) {
-    final list = history
-        .where((h) => h.orderId == orderId)
-        .toList()
+    final list = history.where((h) => h.orderId == orderId).toList()
       ..sort((a, b) => b.changedAt.compareTo(a.changedAt));
     return list;
   }
 
   List<StatusHistoryEntry> history = [];
 
-  int get openOrderCount =>
-      orders.where((o) => orderIsOpen(o.status)).length;
+  int get openOrderCount => orders.where((o) => orderIsOpen(o.status)).length;
 
   // ----- measurements persisted with items -----
 
@@ -474,10 +475,10 @@ class ShopProvider extends ChangeNotifier {
 
   /// Total money customers still owe across all open orders.
   double get totalOwed => orders.fold(0.0, (sum, o) {
-        if (o.status == OrderStatus.cancelled) return sum;
-        final balance = balanceFor(o);
-        return sum + (balance > 0 ? balance : 0);
-      });
+    if (o.status == OrderStatus.cancelled) return sum;
+    final balance = balanceFor(o);
+    return sum + (balance > 0 ? balance : 0);
+  });
 
   // ----- backup -----
 
@@ -496,10 +497,12 @@ class ShopProvider extends ChangeNotifier {
       'payments': await db.query('payments'),
     };
     final dir = await AppStorage.base();
-    final file = File(p.join(
-      dir.path,
-      '${AppBrand.filePrefix}_backup_${dayKey(todayInAddis())}.json',
-    ));
+    final file = File(
+      p.join(
+        dir.path,
+        '${AppBrand.filePrefix}_backup_${dayKey(todayInAddis())}.json',
+      ),
+    );
     await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
     return file.path;
   }
@@ -507,7 +510,9 @@ class ShopProvider extends ChangeNotifier {
   /// Writes any prepared CSV text to a dated file and returns the path.
   Future<String> writeCsv(String name, String csv) async {
     final dir = await AppStorage.base();
-    final file = File(p.join(dir.path, '${name}_${dayKey(todayInAddis())}.csv'));
+    final file = File(
+      p.join(dir.path, '${name}_${dayKey(todayInAddis())}.csv'),
+    );
     // BOM so Excel opens UTF-8 (Amharic) correctly.
     await file.writeAsBytes(const Utf8Encoder().convert('\uFEFF$csv'));
     return file.path;

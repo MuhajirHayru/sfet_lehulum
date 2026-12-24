@@ -91,17 +91,6 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Future<void> _biometricLogin() async {
-    final l10n = AppLocalizations.of(context)!;
-    try {
-      await context.read<AccountProvider>().signInWithBiometrics();
-    } on AccountException catch (e) {
-      if (mounted) showSnack(context, _messageFor(l10n, e.code, e.message));
-    } catch (_) {
-      if (mounted) showSnack(context, l10n.biometricFailed);
-    }
-  }
-
   String _messageFor(AppLocalizations l10n, String code, String fallback) {
     return switch (code) {
       'bad-credentials' => l10n.wrongCredentials,
@@ -263,17 +252,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                         label: Text(_signUpMode ? l10n.signUp : l10n.login),
                       ),
-                      if (!_signUpMode &&
-                          account.biometricAvailable &&
-                          account.biometricEnabled)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: OutlinedButton.icon(
-                            onPressed: account.busy ? null : _biometricLogin,
-                            icon: const Icon(Icons.fingerprint),
-                            label: Text(l10n.biometricLogin),
-                          ),
-                        ),
                       const SizedBox(height: 12),
                       TextButton(
                         onPressed: account.busy

@@ -14,6 +14,7 @@ import 'data/app_storage.dart';
 import 'data/local_db.dart';
 import 'firebase_options.dart';
 import 'services/account_provider.dart';
+import 'services/background_sync.dart';
 import 'services/sync_service.dart';
 import 'state/settings_provider.dart';
 import 'state/shop_provider.dart';
@@ -35,18 +36,25 @@ Future<void> main() async {
   };
 
   final settings = SettingsProvider();
-  final shop = ShopProvider(LocalDb.instance);
+  final localDb = LocalDb.instance;
+  final shop = ShopProvider(localDb);
   final account = AccountProvider();
-  final sync = SyncService(LocalDb.instance);
+  final sync = SyncService(localDb);
+  account.onAuthenticated = (uid) async {
+    await localDb.activateAccount(uid);
+    await shop.loadAll(notifySync: false);
+  };
   sync.uidProvider = () =>
       account.phase == AccountPhase.allowed ? account.firebaseUid : null;
-  sync.onRemoteApplied = () => shop.loadAll();
+  sync.onBackgroundSyncRequested = BackgroundSync.enqueue;
+  sync.onRemoteApplied = () => shop.loadAll(notifySync: false);
   shop.syncService = sync;
   // Kick a sync whenever the account becomes usable (login, unlock,
   // renewal) — push drains the queue, pull fetches remote changes.
   account.addListener(() {
     if (account.phase == AccountPhase.allowed) {
       unawaited(sync.syncNow());
+      unawaited(BackgroundSync.enqueue());
     }
   });
 
@@ -87,6 +95,13 @@ Future<void> _startup(
       FirebaseAuth.instance.useAuthEmulator(emulatorHost, 9099);
       FirebaseFirestore.instance.useFirestoreEmulator(emulatorHost, 8080);
     }
+    if (!kIsWeb && Platform.isAndroid) {
+      unawaited(
+        BackgroundSync.initialize().catchError((Object error) {
+          _logCrash('background sync init: $error', '');
+        }),
+      );
+    }
   } catch (e) {
     _logCrash('firebase init: $e', '');
     // Without Firebase the app cannot sign in; the login screen will show
@@ -105,7 +120,7 @@ Future<void> _startup(
   try {
     await settings.load().timeout(const Duration(seconds: 15));
     await account.load().timeout(const Duration(seconds: 20));
-    await shop.loadAll().timeout(const Duration(seconds: 30));
+    await shop.loadAll(notifySync: false).timeout(const Duration(seconds: 30));
   } catch (e) {
     _logCrash('startup: $e', '');
     // Force the app open even if a step failed or timed out - the

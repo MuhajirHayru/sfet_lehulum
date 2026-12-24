@@ -6,7 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:uuid/uuid.dart';
 
-/// A stable, per-install device identity used for device binding.
+/// A stable per-install identity used for device-local metadata and checks.
 ///
 /// - Android: Settings.Secure.ANDROID_ID via a small MethodChannel in
 ///   MainActivity (stable per device per app signing key, resets only on a
@@ -77,7 +77,8 @@ class DeviceIdentity {
     if (Platform.isAndroid) {
       final info = await plugin.androidInfo;
       model = '${info.manufacturer} ${info.model}'.trim();
-      osVersion = 'Android ${info.version.release} (API ${info.version.sdkInt})';
+      osVersion =
+          'Android ${info.version.release} (API ${info.version.sdkInt})';
     } else if (Platform.isIOS) {
       final info = await plugin.iosInfo;
       model = info.utsname.machine;
@@ -122,10 +123,10 @@ class DeviceInfoDescription {
   final String appVersion;
 
   Map<String, String> toMap() => {
-        'id': id,
-        'model': model,
-        'platform': platform,
-        'osVersion': osVersion,
-        'appVersion': appVersion,
-      };
+    'id': id,
+    'model': model,
+    'platform': platform,
+    'osVersion': osVersion,
+    'appVersion': appVersion,
+  };
 }

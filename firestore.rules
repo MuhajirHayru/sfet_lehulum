@@ -9,18 +9,15 @@ rules_version = '2';
 //  - users/{uid}: clients may create ONLY their own well-formed registration
 //    (role "user", empty access, no subscription, ~14-day trial bounded by
 //    request.time). Afterwards, self-updates are whitelisted to profile
-//    fields, a pending-device request, or the one-time device bind. Trial,
-//    subscription, access, status, role and the bound device can never be
-//    touched by a client — only an admin (custom claim) can.
-//  - devices/{id}: created once by the registering user; afterwards only
-//    admins can change it. Creating over an existing doc is an update, so
-//    a taken device id is rejected automatically.
+//    fields or login bookkeeping. Trial, subscription, access,
+//    status and role can never be touched by a client — only an admin
+//    (custom claim) can. Device metadata is not an authorization boundary:
+//    one Firebase account may sign in from multiple devices.
+//  - devices/{id}: legacy registry documents are admin-managed. New account
+//    sign-ups do not claim a globally unique device id.
 //  - plans/payments/audit_log/users reads for management: admin claim only.
 //
 // KNOWN LIMITS (documented, accepted for the free tier):
-//  - The device-taken check is not transactional: two simultaneous
-//    registrations for the same device id can race. The users doc remains
-//    the authoritative binding.
 //  - audit_log entries written by clients carry actorUid == the writer, so
 //    a malicious user can only forge entries "as themselves".
 //  - Admin-only operations that need the Admin SDK (delete the Auth
@@ -85,23 +82,6 @@ service cloud.firestore {
         && device.registeredAt is int;
     }
 
-    function validPendingDevice() {
-      return request.resource.data.pendingDevice == null
-        || (request.resource.data.pendingDevice is map
-          && request.resource.data.pendingDevice.id is string
-          && request.resource.data.pendingDevice.id.size() > 0
-          && request.resource.data.pendingDevice.id.size() <= 128
-          && request.resource.data.pendingDevice.model is string
-          && request.resource.data.pendingDevice.model.size() <= 120
-          && request.resource.data.pendingDevice.platform is string
-          && request.resource.data.pendingDevice.platform.size() <= 40
-          && request.resource.data.pendingDevice.osVersion is string
-          && request.resource.data.pendingDevice.osVersion.size() <= 120
-          && request.resource.data.pendingDevice.appVersion is string
-          && request.resource.data.pendingDevice.appVersion.size() <= 60
-          && request.resource.data.pendingDevice.requestedAt is int);
-    }
-
     // --------------------------------------------------------------- users
     match /users/{uid} {
       // A user may read their own profile; admins may read any profile.
@@ -116,7 +96,8 @@ service cloud.firestore {
           'uid', 'role', 'status', 'fullName', 'phone', 'address',
           'authEmail', 'createdAt', 'updatedAt', 'lastLoginAt',
           'trialStartAt', 'trialEndAt', 'access', 'subscription',
-          'device', 'pendingDevice', 'blockedAt', 'blockedBy', 'blockReason'
+          'device', 'pendingDevice', 'blockedAt', 'blockedBy', 'blockReason',
+          'mustChangePassword'
         ])
         && request.resource.data.uid == uid
         && request.resource.data.role == 'user'
@@ -148,20 +129,19 @@ service cloud.firestore {
         && request.resource.data.pendingDevice == null
         && request.resource.data.blockedAt == null
         && request.resource.data.blockedBy == null
-        && request.resource.data.blockReason == null;
+        && request.resource.data.blockReason == null
+        && (request.resource.data.mustChangePassword == null
+          || request.resource.data.mustChangePassword == false);
 
       // Delete: admins only (the dashboard removes the profile; the Auth
       // account itself is removed by the local admin script).
       allow delete: if isAdmin();
 
-      // Self-service updates, three whitelisted shapes:
-      //  a) profile fields only (name/address/updatedAt)
-      //  b) a device-change request (pendingDevice + bookkeeping)
-      //  c) the ONE-TIME device bind, only while no device is bound yet
+      // Self-service updates are limited to profile fields and login
+      // bookkeeping. Device metadata and entitlements are admin-managed.
       // Admins may change anything except the immutable identity keys.
       allow update: if (isSelf(uid) && selfProfileUpdate())
-        || (isSelf(uid) && selfDeviceRequest())
-        || (isSelf(uid) && selfDeviceBind())
+        || (isSelf(uid) && selfLoginUpdate())
         || (isSelf(uid) && selfCompletePasswordChange())
         || (isAdmin() && validAdminUpdate());
 
@@ -176,18 +156,12 @@ service cloud.firestore {
           && request.resource.data.address.size() <= 300;
       }
 
-      function selfDeviceRequest() {
+      function selfLoginUpdate() {
         return request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['pendingDevice', 'lastLoginAt', 'updatedAt'])
-          && validPendingDevice();
-      }
-
-      function selfDeviceBind() {
-        return resource.data.device == null
-          && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['device', 'pendingDevice', 'lastLoginAt', 'updatedAt'])
-          && validDeviceMap(request.resource.data.device)
-          && request.resource.data.pendingDevice == null;
+          && request.resource.data.pendingDevice == null
+          && request.resource.data.lastLoginAt is int
+          && request.resource.data.updatedAt is int;
       }
 
       function selfCompletePasswordChange() {
@@ -200,28 +174,23 @@ service cloud.firestore {
 
       function validAdminUpdate() {
         // Admins may change anything except the immutable identity keys.
+        // They may also set mustChangePassword for password resets.
         return request.resource.data.uid == resource.data.uid
           && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.phone == resource.data.phone;
+          && request.resource.data.phone == resource.data.phone
+          && (request.resource.data.mustChangePassword == null
+            || request.resource.data.mustChangePassword == true
+            || request.resource.data.mustChangePassword == false);
       }
     }
 
     // ------------------------------------------------------------ devices
-    // Anti-abuse registry. A user creates their device doc once at
-    // registration; afterwards only admins (device approve/reject/unbind
-    // from the dashboard) can touch it.
+    // Legacy device registry: only admins may access it. It does not gate
+    // multi-device Firebase sign-in.
     match /devices/{deviceId} {
       allow read: if isAdmin();
 
-      allow create: if signedIn()
-        && deviceId == request.resource.data.id
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == 'active'
-        && request.resource.data.releasedAt == null
-        && request.resource.data.releasedBy == null
-        && validDeviceMap(request.resource.data);
-
-      allow update, delete: if isAdmin();
+      allow write: if isAdmin();
     }
 
     // -------------------------------------------------------------- plans
@@ -329,14 +298,18 @@ service cloud.firestore {
     match /users/{uid}/data/{table}/records/{recordId} {
       allow read: if isSelf(uid) || isAdmin();
       allow write: if isSelf(uid)
-        && table.matches('^(customers|measurements|orders|order_items|payments|staff|order_status_history)$')
+        && table.matches('^(customers|measurements|orders|order_items|fabric_samples|order_design_images|payments|staff|order_status_history)$')
         && recordId.size() > 0
         && recordId.size() <= 128
         && request.resource.data.keys().hasOnly(
              ['v', 'deleted', 'data', 'updatedAt'])
         && request.resource.data.v is int
+        && request.resource.data.v >= 0
         && request.resource.data.deleted is bool
-        && request.resource.data.data is map;
+        && request.resource.data.data is map
+        && (request.resource.data.deleted == true
+          || request.resource.data.data.id == recordId)
+        && request.resource.data.updatedAt is timestamp;
     }
 
     // -------------------------------------------------------------- config

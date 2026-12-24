@@ -2,7 +2,7 @@
 
 Subscription-based (SaaS) **tailor shop management** app: customers, measurements,
 orders, staff, reports and Ethiopian-calendar support — with a Firebase-backed
-account system (phone + password login, device binding, 14-day free trial,
+account system (phone + password login, multi-device access, 14-day free trial,
 admin-managed plans) and a web admin dashboard.
 
 UI: **English + Amharic (አማርኛ)**.
@@ -13,24 +13,29 @@ UI: **English + Amharic (አማርኛ)**.
 
 | Layer | Where | What it does |
 |---|---|---|
-| Mobile app | `lib/` (Flutter) | Shop management, offline-first; Firebase Auth, Firestore sync, device binding and biometric sign-in |
-| Firestore | `firestore.rules` | Own-account access, unique device registry, and per-user shop-data sync; admins are authorized by custom claim |
-| Cloud Functions | `functions/` (TypeScript, Node 22) | Optional admin dashboard services; deploying functions requires the Blaze plan and is not required by the mobile app |
-| Admin dashboard | `dashboard/src` (Firebase Hosting) | Overview + charts, user management (block, password reset, delete, device approve, access approve/revoke, trial extend, plan assign, payment status), plan CRUD, audit log |
+| Mobile app | `lib/` (Flutter) | Shop management, offline-first; Firebase Auth, multi-device Firestore sync and device-local biometric unlock |
+| Firestore | `firestore.rules` | Per-account shop-data access; admins are authorized by a custom claim |
+| Background sync | Android WorkManager + foreground retry | Retries queued Firestore sync when network connectivity is available |
+| Admin dashboard | `dashboard/src` (Firebase Hosting) | Overview + charts, user management (block, require password change, delete, legacy device requests, access approve/revoke, trial extend, plan assign, payment status), plan CRUD, audit log |
 
-Shop records are synced to Firestore while the local SQLite database remains
-available offline. Fabric and design photos remain on-device. Account access
-and device binding are checked against Firestore security rules.
-On Android, the stable `ANDROID_ID` is the primary key in `devices/{deviceId}`;
-the human-readable model/name is metadata only and is never used for identity.
+Shop records are written to a private per-account SQLite database first and
+synchronized incrementally to `users/{uid}/data/{table}/records/{recordId}`.
+The Firebase UID scopes local databases, Firestore cursors, and pending writes.
+Pending writes survive app restarts; Firestore transactions prevent stale
+queued writes from replacing a newer cloud version. Account access and each
+user's records are protected by Firestore Security Rules. Signing in on a new
+device uses normal account authentication; biometric unlock must be enabled
+separately on each device. Record IDs and relationships are preserved. Fabric
+and design-photo metadata syncs, but the image files and local file paths
+remain device-specific.
 
 ## Requirements
 
-- Flutter SDK 3.12+ (Dart 3.12+) and Firebase CLI (`npm i -g firebase-tools`);
-  Node.js **22** is needed only for optional Cloud Functions.
-- A Firebase project on the **Spark** plan is sufficient for mobile Auth and
-  Firestore. The optional admin dashboard's Cloud Functions require Blaze.
-- Java (e.g. Android Studio's bundled JBR) for the Firestore emulator and Android builds
+- Flutter SDK 3.12+ (Dart 3.12+) and Firebase CLI (`npm i -g firebase-tools`).
+- A Firebase project on the **Spark** plan is sufficient for Firebase
+  Authentication and Firestore. This app does not deploy or invoke Cloud
+  Functions and does not require Blaze or another paid Google Cloud service.
+- Java (e.g. Android Studio's bundled JBR) for Android builds
 
 ## 1. Firebase setup
 
@@ -49,9 +54,9 @@ flutterfire configure --project=<your-project-id>
 # rewrites lib/firebase_options.dart with the real values
 ```
 
-**Production switch:** in `lib/firebase_options.dart` set
-`useFirebaseEmulators = false` (or build with
-`--dart-define=USE_FIREBASE_EMULATORS=false`).
+**Production switch:** the app talks to the real Firebase project unless it
+is built with `--dart-define=USE_FIREBASE_EMULATORS=true` (see
+`lib/main.dart`); there is no emulator flag in `lib/firebase_options.dart`.
 
 Enable **Email/Password** sign-in (Authentication → Sign-in method) — the app
 maps phone numbers to `<digits>@phone.sfetlehulum.app` auth identities.
@@ -62,13 +67,18 @@ maps phone numbers to `<digits>@phone.sfetlehulum.app` auth identities.
 firebase deploy --only firestore:rules,firestore:indexes --project=<your-project-id>
 ```
 
-Functions and Hosting are optional and used only by the admin dashboard; they
-require Blaze.
+The deployment includes Firestore rules/indexes and (optionally) Hosting. It
+does not include Cloud Functions.
 
 ## 3. Create the first admin
 
+The `functions/` folder is kept only as a local admin toolkit; it is never
+deployed and is not part of the APK. Privileged operations that need the
+Admin SDK run from these scripts with a local service-account key:
+
 ```bash
 cd functions
+npm ci   # installs firebase-admin for the local scripts
 GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json \
   node scripts/setup-admin.mjs admin@example.com --password 'a-strong-password'
 ```
@@ -89,33 +99,17 @@ Release signing: run `./tool/make-release-keystore.sh` once; it creates
 `android/key.properties` + `android/app/sfet-release.jks` (both git-ignored).
 Without it, release builds fall back to the debug key with a warning.
 
-## 5. Local development with emulators
-
-```bash
-cd functions && npm run serve   # auth + firestore + functions + hosting
-# in another shell, seed demo data:
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
-  node scripts/seed-emulator.mjs
-```
-
-- Dashboard: http://127.0.0.1:5000 (admin: `admin@demo.local` / `demo-admin-pass`)
-- Emulator UI: http://127.0.0.1:4000
-- The Flutter app connects to the emulators automatically in debug builds
-
 ## Tests
 
 ```bash
-cd functions
-npm test                 # 37 unit tests (access policy, validation, grants, guards)
-npm run test:integration # 46 emulator tests (functions + security rules)
-cd ..
-flutter test             # 40 tests (phone parity, grant verification, widgets)
+flutter test
 flutter analyze
 ```
 
-The phone-normalization rules are mirrored between
-`functions/src/validation.ts` and `lib/core/phone.dart` and both are tested —
-keep them in sync.
+Authentication, biometric unlock, Firestore rules/synchronization and
+WorkManager behavior still require validation on physical Android devices
+against the configured Firebase project. Do not treat unit tests or an APK
+build as proof of those integration flows.
 
 ## Subscription model
 
@@ -125,13 +119,15 @@ keep them in sync.
   assigns one to a user, and marks payment **paid / pending / unpaid** — no
   in-app payments
 - Admins can also approve access directly (unlimited or for N days), extend
-  trials, block/unblock accounts, reset passwords, and approve device changes
+  trials, block/unblock accounts, require a user-initiated password change, and approve device changes.
 
 ## Data stored on the phone
 
 Shop records (customers, measurements, orders, payments) stay in a local
 SQLite file in the public `SFET_LEHULUM` folder (Android) and survive
-uninstalls. Only account status uses the network.
+uninstalls. Only Firebase Auth and Firestore sync use the network. The `functions/`
+folder contains legacy server-side source and local administrative tooling;
+it is not referenced by Firebase deployment configuration or the mobile app.
 
 ## Repository hygiene
 
@@ -144,10 +140,10 @@ covers all of these.
 
 ```
 lib/            Flutter app (screens, services/account_provider.dart, core/)
-functions/      Cloud Functions (src/, test/, scripts/)
+functions/      Legacy Cloud Functions source (retired, not deployed) + local admin scripts
 dashboard/src/  Admin dashboard (no build step)
 firestore.rules Firestore security rules
 firestore.indexes.json
-firebase.json   Hosting + Functions + emulator config
+firebase.json   Hosting + Firestore config (no Functions deployment)
 tool/           Icon generator, keystore helper
 ```

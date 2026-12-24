@@ -19,41 +19,47 @@ class LockedScreen extends StatelessWidget {
 
     final (icon, color, title, body) = switch (reason) {
       LockReason.trialExpired => (
-          Icons.hourglass_bottom,
-          BrandColors.warning,
-          l10n.trialExpiredTitle,
-          l10n.trialExpiredBody,
-        ),
+        Icons.hourglass_bottom,
+        BrandColors.warning,
+        l10n.trialExpiredTitle,
+        l10n.trialExpiredBody,
+      ),
       LockReason.blocked => (
-          Icons.block,
-          BrandColors.error,
-          l10n.blockedTitle,
-          l10n.blockedMsg,
-        ),
+        Icons.block,
+        BrandColors.error,
+        l10n.blockedTitle,
+        l10n.blockedMsg,
+      ),
       LockReason.revoked => (
-          Icons.remove_circle_outline,
-          BrandColors.error,
-          l10n.blockedTitle,
-          l10n.revokedBody,
-        ),
+        Icons.remove_circle_outline,
+        BrandColors.error,
+        l10n.blockedTitle,
+        l10n.revokedBody,
+      ),
       LockReason.devicePending => (
-          Icons.devices_other,
-          BrandColors.warning,
-          l10n.devicePendingTitle,
-          l10n.devicePendingBody,
-        ),
+        Icons.devices_other,
+        BrandColors.warning,
+        l10n.devicePendingTitle,
+        l10n.devicePendingBody,
+      ),
       LockReason.deviceInUse => (
-          Icons.phonelink_lock,
-          BrandColors.error,
-          l10n.deviceInUseTitle,
-          l10n.deviceInUseMsg,
-        ),
+        Icons.phonelink_lock,
+        BrandColors.error,
+        l10n.deviceInUseTitle,
+        l10n.deviceInUseMsg,
+      ),
+      LockReason.biometricRequired => (
+        Icons.fingerprint,
+        BrandColors.purple,
+        l10n.biometricLogin,
+        l10n.biometricDesc,
+      ),
       LockReason.unknown => (
-          Icons.error_outline,
-          BrandColors.error,
-          l10n.lockedTitle,
-          l10n.contactAdmin,
-        ),
+        Icons.error_outline,
+        BrandColors.error,
+        l10n.lockedTitle,
+        l10n.contactAdmin,
+      ),
     };
 
     return Scaffold(
@@ -89,13 +95,38 @@ class LockedScreen extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 28),
-                OutlinedButton.icon(
-                  onPressed: account.busy ? null : () async {
-                    await context.read<AccountProvider>().refreshAccess();
-                  },
-                  icon: const Icon(Icons.refresh),
-                  label: Text(l10n.refreshAccess),
-                ),
+                if (reason == LockReason.biometricRequired)
+                  FilledButton.icon(
+                    onPressed: account.busy
+                        ? null
+                        : () async {
+                            try {
+                              await context
+                                  .read<AccountProvider>()
+                                  .signInWithBiometrics();
+                            } on AccountException catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(e.message)),
+                                );
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.fingerprint),
+                    label: Text(l10n.biometricLogin),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: account.busy
+                        ? null
+                        : () async {
+                            await context
+                                .read<AccountProvider>()
+                                .refreshAccess();
+                          },
+                    icon: const Icon(Icons.refresh),
+                    label: Text(l10n.refreshAccess),
+                  ),
                 const SizedBox(height: 8),
                 TextButton.icon(
                   onPressed: () async {
@@ -129,7 +160,12 @@ class OfflineBanner extends StatelessWidget {
           children: [
             const Icon(Icons.cloud_off, size: 16, color: BrandColors.warning),
             const SizedBox(width: 8),
-            Expanded(child: Text(l10n.offlineBanner, style: Theme.of(context).textTheme.bodySmall)),
+            Expanded(
+              child: Text(
+                l10n.offlineBanner,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           ],
         ),
       ),

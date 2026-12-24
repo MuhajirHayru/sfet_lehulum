@@ -24,6 +24,7 @@ import {
   getDocs,
   deleteDoc,
   connectFirestoreEmulator,
+  Timestamp,
 } from "firebase/firestore";
 
 process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
@@ -125,6 +126,25 @@ describe("as a signed-in user", () => {
     await expect(getDocs(collection(db, "users"))).rejects.toMatchObject({ code: "permission-denied" });
   });
 
+  it("can sync own shop records but not another user's records", async () => {
+    const db = clientDb();
+    const own = doc(db, "users", aliceUid, "data", "customers", "records", "customer-1");
+    const other = doc(db, "users", bobUid, "data", "customers", "records", "customer-1");
+    const record = {
+      v: 1,
+      deleted: false,
+      data: { id: "customer-1", name: "Customer" },
+      updatedAt: Timestamp.now(),
+    };
+
+    await setDoc(own, record);
+    expect((await getDoc(own)).data()?.data.name).toBe("Customer");
+    await expect(setDoc(other, record)).rejects.toMatchObject({ code: "permission-denied" });
+    await expect(
+      setDoc(doc(db, "users", aliceUid, "data", "customers", "records", "wrong-id"), record),
+    ).rejects.toMatchObject({ code: "permission-denied" });
+  });
+
   it("can edit own name and address", async () => {
     const db = clientDb();
     await updateDoc(doc(db, "users", aliceUid), { fullName: "Alice A.", address: "Bole", updatedAt: Date.now() });
@@ -207,6 +227,18 @@ describe("as an admin", () => {
     await expect(getDoc(doc(db, "payments", "p1"))).resolves.toBeTruthy();
     await expect(getDoc(doc(db, "audit_log", "a1"))).resolves.toBeTruthy();
     await expect(getDoc(doc(db, "plans", "plan1"))).resolves.toBeTruthy();
+  });
+
+  it("cannot write a user's shop records", async () => {
+    const db = clientDb();
+    await expect(
+      setDoc(doc(db, "users", aliceUid, "data", "customers", "records", "admin-write"), {
+        v: 1,
+        deleted: false,
+        data: { id: "admin-write", name: "Customer" },
+        updatedAt: Timestamp.now(),
+      }),
+    ).rejects.toMatchObject({ code: "permission-denied" });
   });
 
   it("can manage plans", async () => {

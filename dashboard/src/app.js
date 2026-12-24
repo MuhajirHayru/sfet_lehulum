@@ -37,25 +37,17 @@ import {
   Timestamp,
   connectFirestoreEmulator,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
-import {
-  getFunctions,
-  httpsCallable,
-  connectFunctionsEmulator,
-} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-functions.js';
 import { Chart } from 'https://cdn.jsdelivr.net/npm/chart.js@4.6.3/+esm';
 
 const app = initializeApp(window.FIREBASE_CONFIG);
 const auth = getAuth(app);
 const db = getFirestore(app);
-// Callable functions live in africa-south1 (same as the mobile app).
-const functions = getFunctions(app, 'africa-south1');
 // Talk to the local emulator suite only when the page itself is served
 // locally (Hosting emulator / localhost); production never matches.
 const isLocalHost = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
 if (window.USE_EMULATORS || (isLocalHost && window.location.port === '5000')) {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
-  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
 }
 
 const $ = (id) => document.getElementById(id);
@@ -183,7 +175,7 @@ async function dispatch(name, input) {
     case 'rejectPaymentRequest': return apiRejectPaymentRequest(input);
     case 'getPaymentConfig': return apiGetPaymentConfig();
     case 'savePaymentConfig': return apiSavePaymentConfig(input);
-    case 'resetUserPassword': return apiResetUserPassword(input);
+    case 'requirePasswordChange': return apiRequirePasswordChange(input);
     default:
       throw new Error(`Unknown action ${name}`);
   }
@@ -386,17 +378,18 @@ async function apiUpdateUser({ uid, fullName, address }) {
   return { ok: true };
 }
 
-// Password reset needs the Admin SDK (updateUser + revokeRefreshTokens +
-// device-secret rotation), so it goes through the resetUserPassword
-// callable — which requires the same `admin` custom claim this dashboard
-// already enforces. With no custom password it assigns the temporary
-// default and forces a change at next login.
-async function apiResetUserPassword({ uid }) {
+// A browser client cannot change another user's Firebase Auth password.
+// Mark the profile so the user must change their existing password at the
+// next sign-in; never invent or display a temporary password.
+async function apiRequirePasswordChange({ uid }) {
   const user = await requireUserDoc(uid);
-  const reset = httpsCallable(functions, 'resetUserPassword');
-  const result = await reset({ uid });
-  await audit('password_reset', uid, user.fullName, { via: 'callable', forcedChange: true });
-  return { ok: true, temporaryPassword: result.data?.temporaryPassword ?? null };
+  const now = nowMs();
+  await updateDoc(user.ref, {
+    mustChangePassword: true,
+    updatedAt: now,
+  });
+  await audit('password_change_required', uid, user.fullName, { via: 'direct' });
+  return { ok: true };
 }
 
 async function apiDeleteUser({ uid }) {
@@ -1076,7 +1069,7 @@ function renderUserDetail(user, payments) {
         ${user.blocked
           ? `<button class="btn primary small" data-act="unblock">Unblock</button>`
           : `<button class="btn danger small" data-act="block">Block</button>`}
-        <button class="btn small" data-act="reset-password">Reset password</button>
+        <button class="btn small" data-act="require-password-change">Require password change</button>
         <button class="btn small" data-act="edit">Edit details</button>
         <button class="btn danger small" data-act="delete">Delete user</button>
       </div>
@@ -1126,17 +1119,13 @@ async function onUserAction(event) {
         await call('unblockUser', { uid });
         toast('User unblocked');
         break;
-      case 'reset-password': {
+      case 'require-password-change': {
         if (!confirmDialog(
-          'Reset this user\'s password to the temporary default?\n' +
-          'All sessions are revoked, biometrics are disabled, and the user ' +
-          'must set a new password at next login.',
+          'Require this user to change their current password at next login? ' +
+          'Their existing password will not be reset.',
         )) return;
-        const result = await call('resetUserPassword', { uid });
-        const temp = result?.temporaryPassword;
-        toast(temp
-          ? `Password reset. Temporary password: ${temp} — share it securely, it is shown only now.`
-          : 'Password reset.');
+        await call('requirePasswordChange', { uid });
+        toast('Password change required at next login. The current password was not reset.');
         break;
       }
       case 'edit': {

@@ -38,6 +38,7 @@ dependencies:
   # Ed25519 verification of signed access grants (legacy offline grants).
   cryptography: ^2.9.0
   url_launcher: ^6.3.3
+  workmanager: ^0.10.11
 dev_dependencies:
   flutter_test:
     sdk: flutter
