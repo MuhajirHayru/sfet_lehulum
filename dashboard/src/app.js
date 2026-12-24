@@ -1041,6 +1041,9 @@ function renderUserDetail(user, payments) {
       }</tbody></table>`;
 
   return `
+    <div class="dialog-backbar">
+      <button type="button" class="btn small" data-close>&larr; Back to users</button>
+    </div>
     <h3>${escapeHtml(user.fullName)} <span class="muted">${escapeHtml(user.phone)}</span></h3>
     <dl class="kv">
       <dt>Address</dt><dd>${escapeHtml(user.address)}</dd>
@@ -1098,9 +1101,6 @@ function renderUserDetail(user, payments) {
     <div class="section">
       <h3>Payment history</h3>
       ${paymentsHtml}
-    </div>
-    <div class="dialog-actions">
-      <button type="button" class="btn ghost" data-close>Close</button>
     </div>
   `;
 }
