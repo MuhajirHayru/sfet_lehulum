@@ -28,6 +28,7 @@ import {
   deleteDoc,
   collection,
   getDocs,
+  getCountFromServer,
   query,
   where,
   orderBy,
@@ -255,12 +256,44 @@ function summarizeUser(user) {
   };
 }
 
+/**
+ * Number of customers a user has registered in the app. The app syncs each
+ * record to users/{uid}/data/customers/records; a count aggregation costs a
+ * fraction of a read per 1,000 indexed documents, far cheaper than pulling
+ * the documents. Soft-deleted records are excluded.
+ * Returns null when the count cannot be read (never blocks the user list).
+ */
+async function customerCount(uid) {
+  try {
+    const records = collection(db, 'users', uid, 'data', 'customers', 'records');
+    const snap = await getCountFromServer(query(records, where('deleted', '==', false)));
+    return snap.data().count;
+  } catch {
+    return null;
+  }
+}
+
+async function customerCounts(uids) {
+  const out = {};
+  // Small concurrency window so a long user list does not fan out at once.
+  const CONCURRENCY = 8;
+  for (let i = 0; i < uids.length; i += CONCURRENCY) {
+    const slice = uids.slice(i, i + CONCURRENCY);
+    const counts = await Promise.all(slice.map(customerCount));
+    slice.forEach((uid, j) => { out[uid] = counts[j]; });
+  }
+  return out;
+}
+
 async function apiListUsers({ search, filter = 'all' } = {}) {
   const snap = await getDocs(
     query(collection(db, 'users'), orderBy('createdAt', 'desc'), limit(USERS_LIMIT)),
   );
   const now = nowMs();
   let users = snap.docs.map((d) => summarizeUser(d.data()));
+
+  const counts = await customerCounts(users.map((u) => u.uid));
+  for (const u of users) u.customerCount = counts[u.uid] ?? null;
 
   const s = (search ?? '').trim().toLowerCase();
   if (s) {
@@ -309,6 +342,7 @@ async function apiGetUser({ uid }) {
   if (!userSnap.exists()) throw new Error('User not found');
   const user = userSnap.data();
   const summary = summarizeUser(user);
+  summary.customerCount = await customerCount(uid);
   const trialEnd = ms(user.trialEndAt) ?? 0;
   return {
     user: {
@@ -874,7 +908,7 @@ let usersCache = [];
 
 async function loadUsers() {
   const tbody = $('users-body');
-  tbody.innerHTML = '<tr><td colspan="8" class="muted">Loading…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="9" class="muted">Loading…</td></tr>';
   try {
     const data = await call('listUsers', {
       search: $('user-search').value.trim() || undefined,
@@ -897,6 +931,11 @@ function userStatusChip(user) {
   }
   if (now < user.trialEndAt) return chip(`Trial · ${daysLeft(user.trialEndAt)}d`, 'warn');
   return chip('Expired', 'err');
+}
+
+function customerCountText(count) {
+  if (count === null || count === undefined) return '<span class="muted" title="Could not read this user\'s records">—</span>';
+  return String(count);
 }
 
 function renderUsers() {
@@ -922,6 +961,7 @@ function renderUsers() {
         <td>${user.subscription ? escapeHtml(user.subscription.planName) : '—'}</td>
         <td>${user.blocked ? chip('locked', 'err') : chip('open', 'ok')}</td>
         <td>${device}</td>
+        <td class="num" title="Customers registered in the app">${customerCountText(user.customerCount)}</td>
         <td>${fmtDate(user.createdAt)}</td>
         <td class="actions"><button class="btn small" data-open-user="${user.uid}">Open</button></td>
       </tr>`;
@@ -1047,6 +1087,7 @@ function renderUserDetail(user, payments) {
       <dt>Role</dt><dd>${user.role}</dd>
       <dt>Registered</dt><dd>${fmtDateTime(user.createdAt)}</dd>
       <dt>Last login</dt><dd>${fmtDateTime(user.lastLoginAt)}</dd>
+      <dt>Customers</dt><dd>${customerCountText(user.customerCount)}</dd>
       <dt>Trial</dt><dd>${fmtDate(user.trialStartAt)} → ${fmtDate(user.trialEndAt)} (${trialLeft}d left)</dd>
       <dt>Approval</dt><dd>${user.accessApproved ? chip('Approved', 'ok') : user.accessRevoked ? chip('Revoked', 'err') : chip('None', 'plain')}</dd>
       ${user.blockReason ? `<dt>Block reason</dt><dd>${escapeHtml(user.blockReason)}</dd>` : ''}
