@@ -1,0 +1,7 @@
+# Only the admin dashboard (dashboard/src) is deployed to Vercel.
+# Everything else in this repo is the Flutter app and the backend.
+*
+!dashboard
+!dashboard/src
+!dashboard/src/**
+dashboard/src/firebase-config.example.js
