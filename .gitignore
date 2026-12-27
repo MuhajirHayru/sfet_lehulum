@@ -55,7 +55,8 @@ dashboard/node_modules/
 dashboard/dist/
 
 # Dashboard per-project web config (public identifiers, kept out of the repo)
-dashboard/src/firebase-config.js
+# (dashboard/src/firebase-config.js is committed on purpose: the web config is a
+# set of public identifiers and Vercel's GitHub deploy needs it at build time)
 
 # Firebase local state
 .firebase/
